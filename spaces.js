@@ -271,7 +271,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
 
 
   /* ---------- 사무실 (하나의 공간, 다섯 가지 얼굴) ---------- */
-  const office = { group: new THREE.Group(), t: 0, seq: [], stepT: 0, cur: 'O', nEv: 0, nextEv: 12, walked: 0, lastZ: 0, runT: 0, limX: 24, rot: 0, figs: [], pil: [], cyc: ['S', 'P', 'Q'], ci: 0 };
+  const office = { group: new THREE.Group(), t: 0, seq: [], stepT: 0, cur: 'O', nEv: 0, nextEv: 6, walked: 0, lastZ: 0, runT: 0, limX: 24, rot: 0, figs: [], pil: [], cyc: ['S', 'P', 'Q'], ci: 0 };
   office.group.visible = false; scene.add(office.group);
   const LOOKS = {
     O: { fc: 0xbdbdb8, fn: 10, ff: 125, amb: 0.9, win: 1, pil: 0, wall: 0, line: 0, pan: 0, fig: 0 },   // 안개 낀 빈 사무실
@@ -321,7 +321,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       office.figs.push({ f, m, x: 0, z: 0, i, on: false });
     }
   }
-  office.enter = function () { this.t = 0; this.seq = []; this.stepT = 0; this.nEv = 0; this.nextEv = 12; this.walked = 0; this.lastZ = 14; this.runT = 0; this.cur = 'O'; this.v = { ...LOOKS.O }; this.col.setHex(LOOKS.O.fc); this.figs.forEach(g => { g.on = false; g.f.root.visible = false; }); };
+  office.enter = function () { this.t = 0; this.seq = []; this.stepT = 0; this.nEv = 0; this.nextEv = 6; this.walked = 0; this.lastZ = 14; this.runT = 0; this.cur = 'O'; this.v = { ...LOOKS.O }; this.col.setHex(LOOKS.O.fc); this.figs.forEach(g => { g.on = false; g.f.root.visible = false; }); };
   const SNAP = 40, EASE = 1.3;
   office.play = function (seq) { this.seq = seq.slice(); this.stepT = 0; this.began = false; this.nEv++; };
   office.blackout = function () {                                   // 정전 → 불이 켜지면 다른 얼굴 → 다시 돌아온다
