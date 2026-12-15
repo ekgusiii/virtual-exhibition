@@ -593,7 +593,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       [() => {                                                                          // 부풀고 눌린 덩어리
         const R = r(7, 14), g = new THREE.SphereGeometry(R, 72, 52), p = g.attributes.position, o = [r(0, 9), r(0, 9), r(0, 9)], sy = r(0.7, 1.5);
         for (let i = 0; i < p.count; i++) {
-          const l = Math.hypot(p.getX(i), p.getY(i), p.getZ(i)) || 1, ux = p.getX(i) / l, uy = p.getY(i) / l, uz = p.getZ(i) / l, d = 1 + 0.32 * nz(ux * 2.2 + o[0], uy * 2.2 + o[1], uz * 2.2 + o[2]);
+          const l = Math.hypot(p.getX(i), p.getY(i), p.getZ(i)) || 1, ux = p.getX(i) / l, uy = p.getY(i) / l, uz = p.getZ(i) / l, d = 1 + 0.32 * nz(ux * 2.2 + o[0], uy * 2.2 + o[1], uz * 2.2 + o[2]) + 0.07 * nz(ux * 6.5 + o[2], uy * 6.5 + o[0], uz * 6.5 + o[1]);
           p.setXYZ(i, ux * R * d, uy * R * d * sy, uz * R * d);
         }
         return g;
@@ -601,7 +601,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       [() => {                                                                          // 비틀린 기둥 — 단면이 높이에 따라 돌고, 부풀고, 좁아진다
         const w = r(4, 8), h = r(22, 42), g = new THREE.BoxGeometry(w, h, r(3, 6), 8, 80, 8), p = g.attributes.position, tw = r(1.4, 3.6) * sgn(), ph = r(0, 6), lean = r(-0.25, 0.25), f = r(0.6, 1.5);
         for (let i = 0; i < p.count; i++) {
-          const y = p.getY(i), t = y / h + 0.5, a = t * tw, sc = 0.45 + 0.75 * Math.abs(Math.sin(t * Math.PI * f + ph)), x = p.getX(i) * sc, z = p.getZ(i) * sc;
+          const y = p.getY(i), t = y / h + 0.5, a = t * tw, sc = (0.45 + 0.75 * Math.abs(Math.sin(t * Math.PI * f + ph))) * (1 + 0.07 * nz(p.getX(i) * 0.6, y * 0.35, p.getZ(i) * 0.6)), x = p.getX(i) * sc, z = p.getZ(i) * sc;
           p.setXYZ(i, x * Math.cos(a) - z * Math.sin(a) + lean * h * t * t, y, x * Math.sin(a) + z * Math.cos(a));
         }
         return g;
@@ -616,7 +616,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       }, 0.02],
       [() => {                                                                          // 낮고 넓은 언덕 — 가까이 가기 전에는 무엇인지 알 수 없다
         const R = r(14, 22), g = new THREE.SphereGeometry(R, 72, 40), p = g.attributes.position, o = r(0, 9);
-        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), d = 1 + 0.18 * nz(x * 0.12 + o, y * 0.12, z * 0.12 - o); p.setXYZ(i, x * d * 1.1, y * d * 0.34, z * d); }
+        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), d = 1 + 0.18 * nz(x * 0.12 + o, y * 0.12, z * 0.12 - o) + 0.05 * nz(x * 0.4, y * 0.4 + o, z * 0.4); p.setXYZ(i, x * d * 1.1, y * d * 0.34, z * d); }
         return g;
       }, 0.5],
       [() => {                                                                          // 일그러진 고리 — 반쯤 묻혀 서 있다
@@ -627,7 +627,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       }, 0.35],
     ];
     const Ld = new THREE.Vector3(0.4, 0.8, 0.45).normalize();
-    let n = 0, tries = 0;
+    const spots = []; let n = 0, tries = 0;
     while (n < 18 && tries++ < 600) {
       const a = r(0, Math.PI * 2), d = r(20, 74), x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (zs.some(q => Math.hypot(x - q[0], z - q[1]) < 14)) continue;
@@ -642,7 +642,26 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       g.setAttribute('color', new THREE.BufferAttribute(cl, 3));
       g.translate(0, -y0 - h * bury, 0);
       const m = new THREE.Mesh(g, gm); m.position.set(x, 0, z); m.rotation.y = r(0, Math.PI * 2);
-      giants.group.add(m); n++;
+      giants.group.add(m); spots.push({ x, z, h }); n++;
+    }
+    // 안개 — 형체의 밑동과 허리를 가로질러 윤곽을 끊는다
+    const mc = document.createElement('canvas'); mc.width = mc.height = 128; const mg = mc.getContext('2d'), gr = mg.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); mg.fillStyle = gr; mg.fillRect(0, 0, 128, 128);
+    const mtex = new THREE.CanvasTexture(mc);
+    for (const q of spots) for (let k = 0; k < 4; k++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mtex, color: 0x9aa0a0, transparent: true, opacity: r(0.14, 0.3), depthWrite: false })), z0 = r(30, 60);
+      sp.scale.set(z0, z0 * r(0.25, 0.5), 1); sp.position.set(q.x + r(-12, 12), k < 2 ? r(1, 5) : r(0.25, 0.6) * q.h, q.z + r(-12, 12));
+      giants.group.add(sp);
+    }
+    // 위에서 내려오는 빛줄기 — 위는 밝고 아래로 갈수록 사라진다
+    const sk = document.createElement('canvas'); sk.width = 64; sk.height = 256; const sg = sk.getContext('2d'), lg = sg.createLinearGradient(0, 0, 64, 0);
+    lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,1)'); lg.addColorStop(1, 'rgba(255,255,255,0)'); sg.fillStyle = lg; sg.fillRect(0, 0, 64, 256);
+    sg.globalCompositeOperation = 'destination-in'; const vg = sg.createLinearGradient(0, 0, 0, 256); vg.addColorStop(0, 'rgba(0,0,0,1)'); vg.addColorStop(1, 'rgba(0,0,0,0)'); sg.fillStyle = vg; sg.fillRect(0, 0, 64, 256);
+    const stex = new THREE.CanvasTexture(sk);
+    for (let k = 0; k < 6 && k < spots.length; k++) {
+      const q = spots[k], grp = new THREE.Group();
+      for (const ry of [0, Math.PI / 2]) { const pl = new THREE.Mesh(new THREE.PlaneGeometry(r(5, 9), 70), new THREE.MeshBasicMaterial({ map: stex, color: 0xcfd6d6, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); pl.rotation.y = ry; grp.add(pl); }
+      grp.position.set(q.x + r(-8, 8), 30, q.z + r(-8, 8)); grp.rotation.z = r(-0.18, 0.18); giants.group.add(grp);
     }
   }
   giants.update = function (dt) { this.group.rotation.y += dt * 0.005; };              // 눈치채기 어려울 만큼 천천히, 서 있던 자리가 어긋난다
