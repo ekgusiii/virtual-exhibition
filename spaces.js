@@ -607,28 +607,40 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       float rimR = 1.0 - smoothstep(12.0, 40.0, dh);                        // 윤곽은 조금 더 멀리서도 읽힌다
       float diff = max(dot(N, L), 0.0), wrap = 0.5 + 0.5 * dot(N, L);
       float key = max(dot(N, normalize(vec3(-0.5, 0.75, 0.4))), 0.0);       // 위쪽 옆에서 긁는 빛 — 결과 모서리를 살린다
-      float rim = pow(1.0 - max(dot(N, V), 0.0), 2.2);
+      float ndv = max(dot(N, V), 0.0), rim = pow(1.0 - ndv, 2.2);
       float ndh = max(dot(N, normalize(L + V)), 0.0);
       float up = 0.35 + 0.65 * smoothstep(0.0, 16.0, vW.y);
-      float v;
+      vec3 R = reflect(-V, N);
+      float band = smoothstep(-0.15, 0.35, R.y) * (1.0 - smoothstep(0.5, 0.95, R.y));
+      float v, a = 1.0;
       if (uMat < 0.5) {                                                      // 거친 콘크리트: 알갱이, 세로 얼룩, 거푸집 이음선
         float g = 0.5 * vn(vW * 2.3) + 0.3 * vn(vW * 7.1) + 0.2 * vn(vW * 19.0);
         float st = vn(vec3(vW.x * 0.7, vW.y * 0.09, vW.z * 0.7));
         float q = fract(vW.y / 7.0); q = min(q, 1.0 - q); float seam = 1.0 - smoothstep(0.0, 0.02, q);
         v = (0.05 + 0.42 * diff + 0.08 * wrap + 0.12 * key) * up * (0.55 + 0.9 * g) * (0.8 + 0.4 * st) * (1.0 - 0.55 * seam) * reveal;
       } else if (uMat < 1.5) {                                               // 연마한 금속: 하늘과 지평선이 비친다
-        vec3 R = reflect(-V, N);
-        float band = smoothstep(-0.15, 0.35, R.y) * (1.0 - smoothstep(0.5, 0.95, R.y));
         float env = 0.04 + 0.75 * band + 0.25 * pow(max(dot(R, normalize(vec3(-0.5, 0.4, 0.4))), 0.0), 6.0);
         float brush = 0.92 + 0.16 * vn(vec3(vW.x * 0.3, vW.y * 6.0, vW.z * 0.3));
         v = ((env * 0.6 * brush + 0.18 * diff) * up + pow(ndh, 40.0 + 80.0 * uGloss) * 0.9 * diff) * reveal;
-      } else {                                                               // 산화된 어두운 철: 얼룩과 흘러내린 자국
+      } else if (uMat < 2.5) {                                               // 산화된 철: 얼룩과 흘러내린 자국
         float g = 0.6 * vn(vW * 1.6) + 0.4 * vn(vW * 6.0);
         float drip = vn(vec3(vW.x * 1.4, vW.y * 0.07, vW.z * 1.4));
         v = ((0.04 + 0.55 * diff + 0.18 * key) * (0.45 + 1.1 * g) * (0.5 + drip) + pow(ndh, 20.0) * 0.06) * up * reveal;
+      } else if (uMat < 3.5) {                                               // 흰 석고: 매끈하고 밝다, 빛이 부드럽게 번진다
+        float g = 0.6 * vn(vW * 3.0) + 0.4 * vn(vW * 11.0);
+        v = (0.14 + 0.62 * diff + 0.22 * wrap + 0.14 * key) * up * (0.9 + 0.2 * g) * reveal;
+      } else if (uMat < 4.5) {                                               // 유리: 윤곽과 반사만 남고 속이 비친다
+        float f = pow(1.0 - ndv, 2.5);
+        v = (0.05 + 0.85 * f + 0.25 * band) * (0.35 + 0.65 * reveal) + pow(ndh, 60.0) * 0.8;
+        a = clamp(0.06 + 0.85 * f + pow(ndh, 60.0), 0.0, 0.92) * (0.3 + 0.7 * rimR);
+      } else if (uMat < 5.5) {                                               // 검은 광택: 어둠 속에서 날카로운 하이라이트만
+        v = ((0.012 + 0.07 * diff + 0.4 * band * (0.3 + 0.7 * pow(1.0 - ndv, 1.2))) * up + pow(ndh, 90.0) * 1.1 * diff) * reveal;
+      } else {                                                               // 그물천: 올이 보인다
+        float ln = max(step(0.88, fract(vW.x * 1.3 + vW.y * 0.4)), step(0.88, fract(vW.z * 1.3 - vW.y * 0.4)));
+        v = (0.06 + 0.42 * diff + 0.1 * key) * up * (0.5 + 0.7 * ln) * (0.85 + 0.3 * vn(vW * 4.0)) * reveal;
       }
       v += rim * (0.2 + 0.18 * up) * rimR;
-      gl_FragColor = vec4(vec3(v), 1.0);
+      gl_FragColor = vec4(vec3(v), a);
     }`;
   {
     let sd = 20261216;
@@ -656,7 +668,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       return merge([face(1), face(-1), top, cap(0), cap(1)]);
     };
     const tri = x => 1 - Math.abs(2 * (x - Math.floor(x)) - 1);                           // 뾰족한 삼각파
-    const forms = [
+    const oldForms = [
       [() => {                                                                          // 길게 굽이치는 벽 — 위로 갈수록 칼날처럼 얇아지고, 한쪽이 높이 솟아 비스듬히 잘린다
         const L = r(24, 32), A = r(5, 8), ph = r(0, 6), H = r(38, 54), k = 0.95 * Math.PI * 2;
         const plan = u => { const dx = L, dz = A * Math.cos(u * k + ph) * k, l = Math.hypot(dx, dz); return [(u - 0.5) * L, A * Math.sin(u * k + ph), -dz / l, dx / l]; };
@@ -710,14 +722,68 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
         return merge(gs);
       }, 0.0, 0.4, 2],
     ];
+    const newForms = [
+      [() => {                                                                          // 구멍이 숭숭 뚫린 흰 덩어리 — 구멍은 유기적이고 크다
+        const w = r(11, 15), h = r(30, 40), sh = new THREE.Shape(), holes = [];
+        sh.moveTo(-w / 2, 0); sh.lineTo(w / 2, 0); sh.lineTo(w * 0.42, h * 0.97); sh.lineTo(-w * 0.25, h); sh.lineTo(-w / 2, h * 0.82); sh.lineTo(-w / 2, 0);
+        for (let t = 0; holes.length < 7 && t < 300; t++) {
+          const rx = r(1.3, 3.4), ry = rx * r(0.8, 2.3), cx = r(-w / 2 + rx + 1.2, w / 2 - rx - 1.2), cy = r(ry + 3, h * 0.88 - ry);
+          if (holes.some(q => Math.hypot((cx - q.cx) / (rx + q.rx + 1.4), (cy - q.cy) / (ry + q.ry + 1.4)) < 1)) continue; holes.push({ cx, cy, rx, ry });
+        }
+        for (const q of holes) { const pa = new THREE.Path(), ph = r(0, 6); for (let i = 0; i < 40; i++) { const t = -i / 40 * Math.PI * 2, k = 1 + 0.2 * Math.sin(3 * t + ph), x = q.cx + q.rx * k * Math.cos(t), y = q.cy + q.ry * k * Math.sin(t); i ? pa.lineTo(x, y) : pa.moveTo(x, y); } sh.holes.push(pa); }
+        const dp = r(4, 7), g = new THREE.ExtrudeGeometry(sh, { depth: dp, bevelEnabled: true, bevelThickness: 0.5, bevelSize: 0.5, bevelSegments: 3, curveSegments: 1 });
+        g.translate(0, 0, -dp / 2); g.computeVertexNormals(); return g;
+      }, 0.0, 0.3],
+      [() => {                                                                          // 서로 엇갈려 기댄 철 빔들
+        const gs = [], n = 3 + Math.floor(r(0, 2));
+        for (let i = 0; i < n; i++) {
+          const L = r(26, 38), sz = r(1.6, 2.6), g = new THREE.BoxGeometry(sz, L, sz * r(1, 1.8)); g.translate(0, L / 2, 0);
+          g.rotateZ(r(0.3, 0.9) * (i % 2 ? 1 : -1)); g.rotateY(i * r(0.8, 1.4)); g.translate(r(-3, 3), r(0, 4), r(-3, 3)); gs.push(g);
+        }
+        return merge(gs);
+      }, 0.05, 0.3],
+      [() => {                                                                          // 서 있는 뫼비우스 띠 — 꼬인 검은 고리
+        const R = r(9, 13), w = r(4, 6), t = 0.35, nt = r(0, 1) < 0.5 ? 1 : 3;
+        const pt = (u, v, sg) => {
+          const ph = u * Math.PI * 2 - Math.PI / 2, al = u * Math.PI * nt, er = [Math.cos(ph), Math.sin(ph), 0], T = [-Math.sin(ph), Math.cos(ph), 0], b = [Math.cos(al) * er[0], Math.cos(al) * er[1], Math.sin(al)];
+          const nr = [T[1] * b[2] - T[2] * b[1], T[2] * b[0] - T[0] * b[2], T[0] * b[1] - T[1] * b[0]], c = [R * er[0], R * er[1] + R * 0.95, 0];
+          return [c[0] + (v - 0.5) * w * b[0] + sg * t * nr[0], c[1] + (v - 0.5) * w * b[1] + sg * t * nr[1], c[2] + (v - 0.5) * w * b[2] + sg * t * nr[2]];
+        };
+        return merge([grid((u, v) => pt(u, v, 1), 200, 1), grid((u, v) => pt(u, v, -1), 200, 1), grid((u, v) => pt(u, 0, (v * 2 - 1)), 200, 1), grid((u, v) => pt(u, 1, (v * 2 - 1)), 200, 1)]);
+      }, 0.0, 1.0],
+      [() => {                                                                          // 어긋나게 쌓아 올린 판들 — 층마다 조금씩 돌고 밀려난다
+        const gs = [], n = 8 + Math.floor(r(0, 4)), w = r(11, 15), th = r(2, 3), gap = r(0.3, 0.9), tw = r(0.12, 0.3), sh = r(0.6, 1.5);
+        for (let i = 0; i < n; i++) { const q = w * (1 - 0.03 * i), g = new THREE.BoxGeometry(q, th, q); g.rotateY(i * tw); g.translate(Math.sin(i * 0.7) * sh * i * 0.5, i * (th + gap) + th / 2, Math.cos(i * 0.7) * sh * i * 0.5); gs.push(g); }
+        return merge(gs);
+      }, 0.0, 0.2],
+      [() => {                                                                          // 구겨진 면으로 깎인 파편 덩어리
+        const R = r(9, 13), g = new THREE.IcosahedronGeometry(R, 1).toNonIndexed(), p = g.attributes.position, sy = r(1.8, 2.8), o = r(0, 9);
+        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), d = 1 + 0.3 * nz(x * 0.3 + o, y * 0.3, z * 0.3 - o); p.setXYZ(i, x * d, y * d * sy, z * d); }
+        g.computeVertexNormals(); return g;
+      }, 0.15, 0.9],
+      [() => {                                                                          // 천으로 덮인 기둥 — 주름이 흘러내린다
+        const bw = r(4.5, 6), bh = r(22, 30), W = r(18, 24), o = r(0, 9), n = 120, gs = [new THREE.BoxGeometry(bw * 2, bh, bw * 2).translate(0, bh / 2, 0)];
+        const hf = (x, z) => { const d = Math.max(Math.abs(x), Math.abs(z)), th = Math.atan2(z, x), sp = 7 * (1 + 0.55 * Math.sin(5 * th + o) + 0.35 * Math.sin(9 * th + 2 * o)); if (d < bw) return bh + 0.25; const f = Math.max(0, 1 - (d - bw) / sp); if (f <= 0.04) return -3; return bh * Math.pow(f, 1.5) + 0.2 + 0.35 * Math.sin(th * 15 + o) * f; };
+        gs.push(grid((u, v) => { const x = (u * 2 - 1) * W, z = (v * 2 - 1) * W; return [x, hf(x, z), z]; }, n, n));
+        return merge(gs);
+      }, 0.0, 0.2],
+      [() => {                                                                          // 유리로 된 물방울 — 속이 비친다
+        const R = r(5, 8), H = r(26, 38), o = r(0, 9), pts = [];
+        for (let i = 0; i <= 60; i++) { const t = i / 60; pts.push(new THREE.Vector2(Math.max(0.001, R * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.65)), 0.9)), t * H)); }
+        const g = new THREE.LatheGeometry(pts, 64), p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), d = 1 + 0.12 * nz(x * 0.25 + o, y * 0.15, z * 0.25 - o); p.setXYZ(i, x * d, y, z * d); }
+        g.computeVertexNormals(); return g;
+      }, 0.05, 1.0],
+    ];
+    const forms = [...newForms, oldForms[0], oldForms[2], oldForms[3], oldForms[5], oldForms[4]], MATS = [3, 2, 5, 0, 1, 6, 4, 0, 1, 5, 0, 2];
     let n = 0, tries = 0;
-    while (n < 12 && tries++ < 800) {
-      const a = r(0, Math.PI * 2), d = r(16, 50), x = Math.cos(a) * d, z = Math.sin(a) * d;
+    while (n < 12 && tries++ < 4000) {
+      const a = r(0, Math.PI * 2), d = r(16, tries > 1500 ? 62 : 54), x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (zs.some(q => Math.hypot(x - q[0], z - q[1]) < 16)) continue;
-      if (giants.group.children.some(m => Math.hypot(x - m.position.x, z - m.position.z) < 23)) continue;
-      const [fn, bury, gloss, matId] = forms[n % forms.length], g = fn();
+      if (giants.group.children.some(m => Math.hypot(x - m.position.x, z - m.position.z) < (tries > 1500 ? 15 : 22))) continue;
+      const [fn, bury, gloss] = forms[n % forms.length], matId = MATS[n % forms.length], g = fn();
       g.computeBoundingBox(); const y0 = g.boundingBox.min.y, h = g.boundingBox.max.y - y0; g.translate(0, -y0 - h * bury, 0);
-      const mat = new THREE.ShaderMaterial({ vertexShader: GV, fragmentShader: GF, uniforms: { uHero: giants.uHero, uCam: giants.uCam, uGloss: { value: gloss }, uMat: { value: matId } }, side: THREE.DoubleSide });
+      const mat = new THREE.ShaderMaterial({ vertexShader: GV, fragmentShader: GF, uniforms: { uHero: giants.uHero, uCam: giants.uCam, uGloss: { value: gloss }, uMat: { value: matId } }, side: THREE.DoubleSide, transparent: matId === 4, depthWrite: matId !== 4 });
       const m = new THREE.Mesh(g, mat); giants.meshes.push(m); m.position.set(x, 0, z); m.rotation.y = r(0, Math.PI * 2);
       giants.group.add(m); n++;
     }
