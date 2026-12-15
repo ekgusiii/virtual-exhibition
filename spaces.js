@@ -9,7 +9,7 @@
    office 안개 낀 사무실  — 하나의 공간이 정전·기둥·복도·서 있는 것으로 바뀌었다 돌아온다 (카메라 고정)
    ink    먹 삽화의 방    — 흑백 삽화 여섯 장면(거울·그림자 리본·거대한 등·계단·문 안의 문·절벽)이 차례로 넘어간다
    slit   틈의 방(6번)    — 갇힌 하얀 방, 바닥 틈 너머로 발만 보이는 그림자들의 소음 공세 · 가만히 버티면 한순간에 멈추고 소리가 사라진다
-   (void  비어 있는 공간  — index.html의 기본 공간)
+   (void  비어 있는 공간  — index.html의 기본 공간 · 어둠 너머 정체 모를 거대한 형체들이 서 있고, 서 있던 자리가 천천히 어긋난다)
 
    모든 공간은 같은 좌표계와 같은 스포트라이트를 쓴다. 한 번에 하나만 보인다.
    ========================================================= */
@@ -579,6 +579,34 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
     }
   };
 
+  /* ---------- 거대한 형체들 (void) — 정체를 알 수 없는 것들이 어둠 너머에 서 있다 ---------- */
+  const giants = { group: new THREE.Group() };
+  scene.add(giants.group);
+  {
+    let sd = 20261216;
+    const r = (a, b) => { sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return a + (((t ^ t >>> 14) >>> 0) / 4294967296) * (b - a); };
+    const gm = new THREE.MeshStandardMaterial({ color: 0x4a4a4a, emissive: 0x111111, roughness: 0.95, metalness: 0 });
+    const zs = [[16, -9], [-21, 13], [7, 24], [-11, -23], [29, 12]];
+    const kinds = [
+      () => new THREE.BoxGeometry(r(3, 8), r(16, 36), r(1.2, 3)),                     // 서 있는 판
+      () => new THREE.SphereGeometry(r(7, 15), 40, 28),                                // 반쯤 묻힌 구
+      () => new THREE.CylinderGeometry(r(1.2, 2.2), r(2.4, 4.2), r(24, 46), 28),       // 위로 갈수록 가늘어지는 기둥
+      () => new THREE.BoxGeometry(r(10, 18), r(3, 6), r(10, 18)),                      // 낮고 넓은 단
+    ];
+    let n = 0, tries = 0;
+    while (n < 15 && tries++ < 500) {
+      const a = r(0, Math.PI * 2), d = r(26, 78), x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (zs.some(q => Math.hypot(x - q[0], z - q[1]) < 12)) continue;
+      if (giants.group.children.some(m => Math.hypot(x - m.position.x, z - m.position.z) < 16)) continue;
+      const g = kinds[n % kinds.length](); g.computeBoundingBox();
+      const h = g.boundingBox.max.y - g.boundingBox.min.y, m = new THREE.Mesh(g, gm);
+      m.position.set(x, g.type === 'SphereGeometry' ? h * 0.15 : h / 2 - 0.6, z);
+      m.rotation.set(r(-0.03, 0.03), r(0, Math.PI * 2), r(-0.03, 0.03));
+      giants.group.add(m); n++;
+    }
+  }
+  giants.update = function (dt) { this.group.rotation.y += dt * 0.005; };              // 눈치채기 어려울 만큼 천천히, 서 있던 자리가 어긋난다
+
   /* ---------- 공간 전환 (보이기 · 안개 · 환경광) ---------- */
   const SET = {
     void:  { fog: [20, 64], amb: 0.012, floor: true,  floorColor: 0x858585 },
@@ -591,7 +619,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
   };
   function apply(id) {
     const c = SET[id];
-    hall.group.visible = id === 'hall'; cubes.group.visible = id === 'cubes'; core.group.visible = id === 'core'; office.group.visible = id === 'office'; ink.group.visible = id === 'ink'; slit.group.visible = id === 'slit';
+    hall.group.visible = id === 'hall'; cubes.group.visible = id === 'cubes'; core.group.visible = id === 'core'; office.group.visible = id === 'office'; ink.group.visible = id === 'ink'; slit.group.visible = id === 'slit'; giants.group.visible = id === 'void';
     const flat = id === 'ink'; world.renderer.toneMapping = flat ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     world.cfg.intensity = flat ? 70 : I0; world.spot.angle = flat ? 1.15 : A0;
     if (id !== 'ink') ink.S.forEach(g => { const u = g.userData; if (u) for (const key of ['m', 'a', 'b']) if (u[key]) u[key].root.visible = false; });
@@ -605,7 +633,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
   function dissolveLook(p) { cubes.dp = p; }
 
   return {
-    hall, cubes, core, office, ink, slit, apply, dissolveLook,
-    update(id, dt, st) { if (id === 'hall') hall.update(dt, st); else if (id === 'cubes') cubes.update(dt, st); else if (id === 'core') core.update(dt, st); else if (id === 'office') office.update(dt, st); else if (id === 'ink') ink.update(dt, st); else if (id === 'slit') slit.update(dt, st); },
+    hall, cubes, core, office, ink, slit, giants, apply, dissolveLook,
+    update(id, dt, st) { if (id === 'void') giants.update(dt); else if (id === 'hall') hall.update(dt, st); else if (id === 'cubes') cubes.update(dt, st); else if (id === 'core') core.update(dt, st); else if (id === 'office') office.update(dt, st); else if (id === 'ink') ink.update(dt, st); else if (id === 'slit') slit.update(dt, st); },
   };
 }
