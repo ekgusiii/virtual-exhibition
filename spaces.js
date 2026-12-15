@@ -790,16 +790,16 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
   }
   /* 조형물과 몸이 겹치면 — 어느 형체에 닿았는지 알려준다 (바닥 가까이의 발자국을 면 단위로 촘촘히 기록) */
   {
-    const CS = 0.8, tmp = new THREE.Vector3();
+    const CS = 0.3, tmp = new THREE.Vector3();
     giants.meshes.forEach(m => {
       const g = m.geometry, pos = g.attributes.position, idx = g.index, set = new Set(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
       const tri = idx ? idx.count / 3 : pos.count / 3;
       for (let t = 0; t < tri; t++) {
         for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, idx ? idx.getX(t * 3 + k) : t * 3 + k);
-        if (Math.min(v[0].y, v[1].y, v[2].y) > 6) continue;                          // 높이 떠 있는 부분 아래로는 지나갈 수 있다
+        if (Math.min(v[0].y, v[1].y, v[2].y) > 2.4) continue;                          // 높이 떠 있는 부분 아래로는 지나갈 수 있다
         if (Math.max(v[0].y, v[1].y, v[2].y) < 2.2) { const e1 = v[1].clone().sub(v[0]), e2 = v[2].clone().sub(v[0]), nn = e1.cross(e2).normalize(); if (Math.abs(nn.y) > 0.6) continue; }   // 바닥에 깔린 납작한 면은 닿아도 이동하지 않는다
         const L = Math.max(Math.hypot(v[0].x - v[1].x, v[0].z - v[1].z), Math.hypot(v[1].x - v[2].x, v[1].z - v[2].z), Math.hypot(v[2].x - v[0].x, v[2].z - v[0].z));
-        const n = Math.max(1, Math.ceil(L / (CS * 0.7)));
+        const n = Math.max(1, Math.ceil(L / (CS * 0.6)));
         for (let a = 0; a <= n; a++) for (let b = 0; b <= n - a; b++) {
           const u = a / n, w = b / n, c = 1 - u - w, x = v[0].x * c + v[1].x * u + v[2].x * w, z = v[0].z * c + v[1].z * u + v[2].z * w;
           set.add(Math.floor(x / CS) + ',' + Math.floor(z / CS));
@@ -814,7 +814,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
         const m = this.meshes[i]; if (Math.hypot(x - m.position.x, z - m.position.z) > 40) continue;
         tmp.set(x, 0, z); m.worldToLocal(tmp);
         const ix = Math.floor(tmp.x / CS), iz = Math.floor(tmp.z / CS), f = m.userData.foot;
-        if (f.has(ix + ',' + iz) || f.has(Math.floor((tmp.x + 0.35) / CS) + ',' + iz) || f.has(Math.floor((tmp.x - 0.35) / CS) + ',' + iz) || f.has(ix + ',' + Math.floor((tmp.z + 0.35) / CS)) || f.has(ix + ',' + Math.floor((tmp.z - 0.35) / CS))) return i;
+        if (f.has(ix + ',' + iz)) return i;                                          // 중심이 실제로 형체 안에 들어와야 한다
       }
       return -1;
     };
