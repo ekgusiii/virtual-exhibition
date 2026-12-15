@@ -10,7 +10,7 @@
 <body>
 <script>addEventListener('error',e=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:8px;top:8px;color:#888;font:11px monospace;z-index:99;max-width:90vw';d.textContent='error: '+(e.message||'module')+' '+(e.filename||'').split('/').pop()+':'+(e.lineno||'');document.body.appendChild(d)});</script>
 <script type="module">
-import { createSpaces } from './spaces.js?v=1216h';
+import { createSpaces } from './spaces.js?v=1216j';
 import { THREE, mountUI, createWorld, lightOn, Figure, darkMat, ghostMat, createAudio, PoseHistory, Jumper, wrapAngle } from './engine.js?v=1203b';
 
 /* =========================================================
@@ -45,10 +45,10 @@ addEventListener('keydown', e => { if (e.repeat) return; keys.add(norm(e)); if (
 addEventListener('keyup', e => keys.delete(norm(e)));
 addEventListener('blur', () => keys.clear());
 // 개발용 단축키: 1~7 해당 방으로 (6 = 틈의 방, 7 = void) · Shift+Q 현재 방을 나가 처음 화면(void)으로
-const ROOMS = ['hall', 'cubes', 'core', 'office', 'ink', 'slit', 'void'];
+const ROOMS = ['hall', 'cubes', 'core', 'ink', 'slit', 'void'];   // 사무실(옛 4번 공간)은 뺐다
 addEventListener('keydown', e => {
   if (!entered || e.repeat) return;
-  const m = /^Digit([1-7])$/.exec(e.code);
+  const m = /^Digit([1-6])$/.exec(e.code);
   if (m) { e.preventDefault(); const to = ROOMS[+m[1] - 1]; if (to !== space) startTrans(to, 'quick'); }
   else if (e.code === 'KeyQ' && e.shiftKey) { e.preventDefault(); if (space !== 'void') startTrans('void', 'quick'); }
 });
@@ -673,6 +673,7 @@ function updateSpace(dt) {
   }
   if ((space === 'cubes' || space === 'core') && spaceT >= leadAt && ['follow', 'own', 'opposite', 'ahead', 'cross', 'distant', 'rejoin'].includes(mode)) { go('lead'); leadAt = spaceT + 25; }   // 들어오고 10초 뒤 그림자가 반드시 앞서 간다
   const calm = ['follow', 'own', 'opposite', 'ahead', 'cross', 'distant', 'rejoin', 'lead'].includes(mode);
+  if (space === 'void') { const gi = spaces.giants.hit(H.x, H.z); if (gi >= 0) { startTrans(ROOMS[gi % 5]); return; } }   // 조형물과 겹치면 — 다섯 공간 중 하나로 빨려 들어간다
   if (space === 'void' && time > 50 && Math.hypot(H.x, H.z) > 36 && calm) startTrans('hall');                    // 멀리 걷다 보면 어느새 복도
   else if (space === 'hall' && spaces.hall.atDoor(H)) startTrans('cubes', 'white');                                // 문을 열면 빛
   else if (space === 'office' && spaces.office.atDoor(H)) startTrans('ink', 'white');                              // 끝의 문 너머는 먹 삽화
@@ -683,7 +684,7 @@ function updateSpace(dt) {
   else if (space === 'slit') { if (spaces.slit.done) { spaces.slit.done = false; startTrans('void', 'white'); } }   // 정적이 한참 이어진 뒤 빛으로 나간다
   else if (space === 'core') {
     const d = Math.hypot(H.x, H.z); nearT = d < 4.6 && H.speed < 1.4 ? nearT + dt : Math.max(0, nearT - dt);
-    if (nearT > 3.5) { nearT = 0; startTrans('office'); }                                                            // 구에 닿으면 불이 꺼진다
+    if (nearT > 3.5) { nearT = 0; startTrans('ink'); }                                                               // 구에 닿으면 불이 꺼지고 먹 삽화로
   }
 }
 

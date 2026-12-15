@@ -681,6 +681,36 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       giants.group.add(m); n++;
     }
   }
+  /* 조형물과 몸이 겹치면 — 어느 형체에 닿았는지 알려준다 (바닥 가까이의 발자국을 면 단위로 촘촘히 기록) */
+  {
+    const CS = 0.8, tmp = new THREE.Vector3();
+    giants.meshes.forEach(m => {
+      const g = m.geometry, pos = g.attributes.position, idx = g.index, set = new Set(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      const tri = idx ? idx.count / 3 : pos.count / 3;
+      for (let t = 0; t < tri; t++) {
+        for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, idx ? idx.getX(t * 3 + k) : t * 3 + k);
+        if (Math.min(v[0].y, v[1].y, v[2].y) > 6) continue;                          // 높이 떠 있는 부분 아래로는 지나갈 수 있다
+        const L = Math.max(Math.hypot(v[0].x - v[1].x, v[0].z - v[1].z), Math.hypot(v[1].x - v[2].x, v[1].z - v[2].z), Math.hypot(v[2].x - v[0].x, v[2].z - v[0].z));
+        const n = Math.max(1, Math.ceil(L / (CS * 0.7)));
+        for (let a = 0; a <= n; a++) for (let b = 0; b <= n - a; b++) {
+          const u = a / n, w = b / n, c = 1 - u - w, x = v[0].x * c + v[1].x * u + v[2].x * w, z = v[0].z * c + v[1].z * u + v[2].z * w;
+          set.add(Math.floor(x / CS) + ',' + Math.floor(z / CS));
+        }
+      }
+      m.userData.foot = set;
+    });
+    giants.hit = function (x, z) {                                                    // 겹친 형체의 번호, 없으면 -1
+      if (!this.group.visible) return -1;
+      this.group.updateMatrixWorld(true);
+      for (let i = 0; i < this.meshes.length; i++) {
+        const m = this.meshes[i]; if (Math.hypot(x - m.position.x, z - m.position.z) > 40) continue;
+        tmp.set(x, 0, z); m.worldToLocal(tmp);
+        const ix = Math.floor(tmp.x / CS), iz = Math.floor(tmp.z / CS), f = m.userData.foot;
+        if (f.has(ix + ',' + iz) || f.has(Math.floor((tmp.x + 0.35) / CS) + ',' + iz) || f.has(Math.floor((tmp.x - 0.35) / CS) + ',' + iz) || f.has(ix + ',' + Math.floor((tmp.z + 0.35) / CS)) || f.has(ix + ',' + Math.floor((tmp.z - 0.35) / CS))) return i;
+      }
+      return -1;
+    };
+  }
   giants.update = function (dt, st) {
     this.t += dt; this.group.rotation.y += dt * 0.005;                                     // 눈치채기 어려울 만큼 천천히, 서 있던 자리가 어긋난다
     this.uHero.value.set(st.H.x, 0, st.H.z); this.uCam.value.copy(world.camera.position);
