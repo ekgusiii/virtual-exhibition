@@ -10,7 +10,7 @@
 <body>
 <script>addEventListener('error',e=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:8px;top:8px;color:#888;font:11px monospace;z-index:99;max-width:90vw';d.textContent='error: '+(e.message||'module')+' '+(e.filename||'').split('/').pop()+':'+(e.lineno||'');document.body.appendChild(d)});</script>
 <script type="module">
-import { createSpaces } from './spaces.js?v=1216m';
+import { createSpaces } from './spaces.js?v=1216n';
 import { THREE, mountUI, createWorld, lightOn, Figure, darkMat, ghostMat, createAudio, PoseHistory, Jumper, wrapAngle } from './engine.js?v=1203b';
 
 /* =========================================================
@@ -45,7 +45,7 @@ addEventListener('keydown', e => { if (e.repeat) return; keys.add(norm(e)); if (
 addEventListener('keyup', e => keys.delete(norm(e)));
 addEventListener('blur', () => keys.clear());
 // 개발용 단축키: 1~7 해당 방으로 (6 = 틈의 방, 7 = void) · Shift+Q 현재 방을 나가 처음 화면(void)으로
-const ROOMS = ['hall', 'cubes', 'core', 'ink', 'slit', 'void'];   // 사무실(옛 4번 공간)은 뺐다
+const ROOMS = ['hall', 'cubes', 'office', 'ink', 'slit', 'void'];   // 선이 그어진 방(core)은 뺐다
 addEventListener('keydown', e => {
   if (!entered || e.repeat) return;
   const m = /^Digit([1-6])$/.exec(e.code);
@@ -466,7 +466,7 @@ function update(dt, now) {
       if (space === 'cubes') {
         if (hd < 4.5 && dd < 1.5) E.wt += dt; else E.wt = Math.max(0, E.wt - dt * 0.5);
         spaces.cubes.dissolve = clamp(E.wt / 5, 0, 1); spaces.dissolveLook(spaces.cubes.dissolve); dk = spaces.cubes.dissolve * 0.2;
-        if (spaces.cubes.dissolve >= 1) startTrans('core', 'dark');
+        if (spaces.cubes.dissolve >= 1) startTrans(nextRoom(), 'dark');
       } else if (mt > E.dur) go('rejoin');
       if (mt > E.dur + 30) go('rejoin');
       break; }
@@ -663,7 +663,7 @@ function doSwap(to) {
   nextAt = time + 5;
 }
 let nearT = 0, leadAt = 10, roomStill = 0;
-const GO = ['hall', 'cubes', 'core', 'ink', 'slit'];
+const GO = ['hall', 'cubes', 'office', 'ink', 'slit'];
 function nextRoom() {                                          // 순서는 없다 — 다섯 공간 중 아무 곳, 세 번에 한 번쯤은 처음의 검은 공간으로
   if (space !== 'void' && Math.random() < 1 / 3) return 'void';
   const c = GO.filter(r => r !== space); return c[Math.floor(Math.random() * c.length)];
