@@ -585,7 +585,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
   {
     let sd = 20261216;
     const r = (a, b) => { sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return a + (((t ^ t >>> 14) >>> 0) / 4294967296) * (b - a); };
-    const gm = new THREE.MeshStandardMaterial({ color: 0x4a4a4a, emissive: 0x111111, roughness: 0.95, metalness: 0 });
+    const gm = new THREE.MeshBasicMaterial({ vertexColors: true });                    // 위쪽만 희미하게 밝고 아래는 어둠에 잠긴다
     const zs = [[16, -9], [-21, 13], [7, 24], [-11, -23], [29, 12]];
     const kinds = [
       () => new THREE.BoxGeometry(r(3, 8), r(16, 36), r(1.2, 3)),                     // 서 있는 판
@@ -594,12 +594,15 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       () => new THREE.BoxGeometry(r(10, 18), r(3, 6), r(10, 18)),                      // 낮고 넓은 단
     ];
     let n = 0, tries = 0;
-    while (n < 15 && tries++ < 500) {
-      const a = r(0, Math.PI * 2), d = r(26, 78), x = Math.cos(a) * d, z = Math.sin(a) * d;
+    while (n < 18 && tries++ < 600) {
+      const a = r(0, Math.PI * 2), d = r(20, 74), x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (zs.some(q => Math.hypot(x - q[0], z - q[1]) < 12)) continue;
       if (giants.group.children.some(m => Math.hypot(x - m.position.x, z - m.position.z) < 16)) continue;
       const g = kinds[n % kinds.length](); g.computeBoundingBox();
-      const h = g.boundingBox.max.y - g.boundingBox.min.y, m = new THREE.Mesh(g, gm);
+      const y0 = g.boundingBox.min.y, h = g.boundingBox.max.y - y0, m = new THREE.Mesh(g, gm);
+      const ps = g.attributes.position, cl = new Float32Array(ps.count * 3);
+      for (let i = 0; i < ps.count; i++) { const v = 0.1 + 0.5 * Math.pow((ps.getY(i) - y0) / h, 0.8); cl[i * 3] = cl[i * 3 + 1] = cl[i * 3 + 2] = v; }
+      g.setAttribute('color', new THREE.BufferAttribute(cl, 3));
       m.position.set(x, g.type === 'SphereGeometry' ? h * 0.15 : h / 2 - 0.6, z);
       m.rotation.set(r(-0.03, 0.03), r(0, Math.PI * 2), r(-0.03, 0.03));
       giants.group.add(m); n++;
