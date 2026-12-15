@@ -712,9 +712,9 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
     ];
     let n = 0, tries = 0;
     while (n < 12 && tries++ < 800) {
-      const a = r(0, Math.PI * 2), d = r(22, 76), x = Math.cos(a) * d, z = Math.sin(a) * d;
+      const a = r(0, Math.PI * 2), d = r(16, 50), x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (zs.some(q => Math.hypot(x - q[0], z - q[1]) < 16)) continue;
-      if (giants.group.children.some(m => Math.hypot(x - m.position.x, z - m.position.z) < 30)) continue;
+      if (giants.group.children.some(m => Math.hypot(x - m.position.x, z - m.position.z) < 23)) continue;
       const [fn, bury, gloss, matId] = forms[n % forms.length], g = fn();
       g.computeBoundingBox(); const y0 = g.boundingBox.min.y, h = g.boundingBox.max.y - y0; g.translate(0, -y0 - h * bury, 0);
       const mat = new THREE.ShaderMaterial({ vertexShader: GV, fragmentShader: GF, uniforms: { uHero: giants.uHero, uCam: giants.uCam, uGloss: { value: gloss }, uMat: { value: matId } }, side: THREE.DoubleSide });
