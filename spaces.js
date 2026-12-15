@@ -627,7 +627,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
         float drip = vn(vec3(vW.x * 1.4, vW.y * 0.07, vW.z * 1.4));
         v = ((0.04 + 0.55 * diff + 0.18 * key) * (0.45 + 1.1 * g) * (0.5 + drip) + pow(ndh, 20.0) * 0.06) * up * reveal;
       }
-      v += rim * (0.16 + 0.14 * up) * rimR;
+      v += rim * (0.2 + 0.18 * up) * rimR;
       gl_FragColor = vec4(vec3(v), 1.0);
     }`;
   {
@@ -649,29 +649,30 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1; ind.push(a, c, b, b, c, d); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ind); return g;
     };
-    const wall = (plan, hf, t, nu) => {                                                   // 휘어진 두꺼운 벽: plan(u)=[x,z,법선x,법선z], hf(u)=높이
-      const face = sg => grid((u, v) => { const p = plan(u); return [p[0] + p[2] * t * sg, v * hf(u), p[1] + p[3] * t * sg]; }, nu, 1);
-      const top = grid((u, v) => { const p = plan(u), sg = v * 2 - 1; return [p[0] + p[2] * t * sg, hf(u), p[1] + p[3] * t * sg]; }, nu, 1);
-      const cap = u0 => grid((u, v) => { const p = plan(u0), sg = u * 2 - 1; return [p[0] + p[2] * t * sg, v * hf(u0), p[1] + p[3] * t * sg]; }, 1, 1);
+    const wall = (plan, hf, t, nu, kn = 0) => {                                          // 휘어진 두꺼운 벽: plan(u)=[x,z,법선x,법선z], hf(u)=높이, kn=위로 갈수록 얇아져 칼날이 되는 정도
+      const face = sg => grid((u, v) => { const p = plan(u), o = t * sg * (1 - kn * v); return [p[0] + p[2] * o, v * hf(u), p[1] + p[3] * o]; }, nu, 6);
+      const top = grid((u, v) => { const p = plan(u), o = t * (1 - kn) * (v * 2 - 1); return [p[0] + p[2] * o, hf(u), p[1] + p[3] * o]; }, nu, 1);
+      const cap = u0 => grid((u, v) => { const p = plan(u0), o = t * (u * 2 - 1) * (1 - kn * v); return [p[0] + p[2] * o, v * hf(u0), p[1] + p[3] * o]; }, 1, 6);
       return merge([face(1), face(-1), top, cap(0), cap(1)]);
     };
+    const tri = x => 1 - Math.abs(2 * (x - Math.floor(x)) - 1);                           // 뾰족한 삼각파
     const forms = [
-      [() => {                                                                          // 길게 굽이치는 벽 — 한쪽이 비스듬히 잘리고 끝이 계단처럼 꺾인다
-        const L = r(26, 36), A = r(5, 8), ph = r(0, 6), H = r(30, 42), k = 0.95 * Math.PI * 2;
+      [() => {                                                                          // 길게 굽이치는 벽 — 위로 갈수록 칼날처럼 얇아지고, 한쪽이 높이 솟아 비스듬히 잘린다
+        const L = r(24, 32), A = r(5, 8), ph = r(0, 6), H = r(38, 54), k = 0.95 * Math.PI * 2;
         const plan = u => { const dx = L, dz = A * Math.cos(u * k + ph) * k, l = Math.hypot(dx, dz); return [(u - 0.5) * L, A * Math.sin(u * k + ph), -dz / l, dx / l]; };
-        return wall(plan, u => H * (0.42 + 0.58 * u) * (1 - 0.3 / (1 + Math.exp(-(u - 0.72) * 120))), r(0.8, 1.2), 90);
+        return wall(plan, u => H * (0.22 + 0.78 * Math.pow(u, 1.5)) * (1 - 0.38 / (1 + Math.exp(-(u - 0.74) * 160))), r(1.2, 1.8), 110, 0.9);
       }, 0.0, 0.9, 1],
-      [() => {                                                                          // 서로 기대어 선 두 개의 거대한 판
-        const gs = [], w0 = r(10, 15), h0 = r(28, 40), sl = r(0.15, 0.45), lean = r(0.12, 0.2);
+      [() => {                                                                          // 서로 기대어 선 두 개의 날카로운 판 — 끝이 바늘처럼 뾰족하다
+        const gs = [], w0 = r(8, 12), h0 = r(38, 54), lean = r(0.14, 0.24);
         for (let k = 0; k < 2; k++) {
-          const w = w0 * r(0.85, 1.1), h = h0 * r(0.85, 1.05), g = new THREE.BoxGeometry(w, h, r(1.8, 2.8)), p = g.attributes.position;
-          g.translate(0, h / 2, 0); for (let i = 0; i < p.count; i++) if (p.getY(i) > h * 0.5) p.setY(i, p.getY(i) - (p.getX(i) + w / 2) * sl * (k ? -1 : 1) - (k ? 0 : 0));
-          g.rotateZ(k ? lean : -lean); g.translate(k ? 4.2 : -4.2, 0, k ? 2.2 : -2.2); gs.push(g);
+          const w = w0 * r(0.85, 1.1), h = h0 * r(0.85, 1.05), g = new THREE.BoxGeometry(w, h, r(1.4, 2.1), 1, 4, 1), p = g.attributes.position;
+          g.translate(0, h / 2, 0); for (let i = 0; i < p.count; i++) { const y = p.getY(i) / h; p.setX(i, p.getX(i) * (1 - 0.97 * y * y) + (k ? 1 : -1) * w * 0.25 * y * y); }
+          g.rotateZ(k ? lean : -lean); g.translate(k ? 4.4 : -4.4, 0, k ? 2.2 : -2.2); gs.push(g);
         }
         return merge(gs);
       }, 0.02, 0.2, 0],
-      [() => {                                                                          // 비스듬히 잘려 어긋난 원기둥 — 위쪽이 미끄러져 나와 단면이 드러난다
-        const R = r(7, 10), H = r(30, 42), k = r(0.25, 0.5), c = H * r(0.38, 0.55), sl = r(R * 0.35, R * 0.7), g1 = new THREE.CylinderGeometry(R, R, H, 72, 28), g2 = g1.clone();
+      [() => {                                                                          // 비스듬히 잘려 어긋난 가느다란 원기둥 — 날 선 단면이 드러난다
+        const R = r(5, 7.5), H = r(38, 54), k = r(0.5, 0.9), c = H * r(0.38, 0.55), sl = r(R * 0.4, R * 0.8), g1 = new THREE.CylinderGeometry(R, R, H, 72, 28), g2 = g1.clone();
         const a = g1.attributes.position, b = g2.attributes.position;
         for (let i = 0; i < a.count; i++) {
           const x = a.getX(i), yp = c + k * x + H / 2; a.setY(i, Math.min(a.getY(i) + H / 2, yp));
@@ -679,28 +680,31 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
         }
         return merge([g1, g2]);
       }, 0.0, 0.85, 1],
-      [() => {                                                                          // 감아 올라가는 띠 — 위로 갈수록 좁아지고 기운다
-        const turns = r(1.5, 2.5), H = r(34, 46), R0 = r(6.5, 9), w = r(5, 7), t = 0.55, lean = r(-0.18, 0.18), ph = r(0, 6);
-        const pt = (u, v, ro) => { const a = u * turns * Math.PI * 2 + ph, rr = R0 * (1 - 0.5 * u) + ro, y = u * H + v * w; return [rr * Math.cos(a) + lean * y, y, rr * Math.sin(a)]; };
-        return merge([grid((u, v) => pt(u, v, t), 220, 1), grid((u, v) => pt(u, v, -t), 220, 1), grid((u, v) => pt(u, 1, (v * 2 - 1) * t), 220, 1), grid((u, v) => pt(u, 0, (v * 2 - 1) * t), 220, 1)]);
+      [() => {                                                                          // 감아 올라가는 가는 띠 — 위로 갈수록 바늘처럼 좁아진다
+        const turns = r(2.2, 3.2), H = r(42, 56), R0 = r(5, 7.5), w = r(2.6, 4), t = 0.4, lean = r(-0.2, 0.2), ph = r(0, 6);
+        const pt = (u, v, ro) => { const a = u * turns * Math.PI * 2 + ph, rr = R0 * (1 - 0.8 * u) + ro * (1 - 0.7 * u), y = u * H + v * w * (1 - 0.6 * u); return [rr * Math.cos(a) + lean * y, y, rr * Math.sin(a)]; };
+        return merge([grid((u, v) => pt(u, v, t), 260, 1), grid((u, v) => pt(u, v, -t), 260, 1), grid((u, v) => pt(u, 1, (v * 2 - 1) * t), 260, 1), grid((u, v) => pt(u, 0, (v * 2 - 1) * t), 260, 1)]);
       }, 0.0, 0.8, 1],
-      [() => {                                                                          // 구부러진 벽 — 거대한 원통의 한 조각
-        const R = r(12, 18), th = r(1.9, 2.6), a0 = r(0, 6), H = r(28, 40), mx = R * Math.cos(a0 + th / 2), mz = R * Math.sin(a0 + th / 2);
+      [() => {                                                                          // 구부러진 벽 — 윗선이 톱니처럼 솟고 가장자리가 칼날이다
+        const R = r(12, 18), th = r(1.9, 2.6), a0 = r(0, 6), H = r(34, 48), ph = r(0, 1), nz2 = r(2, 3.2), mx = R * Math.cos(a0 + th / 2), mz = R * Math.sin(a0 + th / 2);
         const plan = u => { const a = a0 + u * th; return [R * Math.cos(a) - mx, R * Math.sin(a) - mz, Math.cos(a), Math.sin(a)]; };
-        return wall(plan, u => H * (0.6 + 0.4 * Math.sin(u * Math.PI * 0.85 + 0.3)) * (1 - 0.25 * Math.exp(-Math.pow((u - 0.3) / 0.05, 2))), r(0.9, 1.4), 90);
+        return wall(plan, u => H * (0.28 + 0.72 * tri(u * nz2 + ph)), r(1.0, 1.5), 150, 0.9);
       }, 0.0, 0.3, 2],
-      [() => {                                                                          // 모서리 하나로 서 있는 덩어리
-        const a = r(15, 21), g = new THREE.BoxGeometry(a, a * r(1.1, 1.5), a); g.rotateY(r(0, 3)); g.rotateZ(Math.PI / 4); g.rotateX(Math.atan(1 / Math.SQRT2)); g.rotateY(r(0, 3));
-        const p = g.attributes.position; g.computeBoundingBox(); const top = g.boundingBox.max.y, kk = r(0.25, 0.5), tl = r(0, 6);
-        for (let i = 0; i < p.count; i++) { const lim = top * 0.55 + (Math.cos(tl) * p.getX(i) + Math.sin(tl) * p.getZ(i)) * kk; if (p.getY(i) > lim) p.setY(i, lim); }
-        g.computeVertexNormals(); return g;
+      [() => {                                                                          // 비틀리며 솟는 첨탑
+        const gs = [];
+        for (let k = 0; k < 2; k++) {
+          const rad = k ? r(2.5, 4) : r(5, 8), h = k ? r(24, 34) : r(46, 60), g = new THREE.ConeGeometry(rad, h, 4 + Math.floor(r(0, 2)), 48), p = g.attributes.position, tw = r(0.8, 2.2) * (r(0, 1) < 0.5 ? -1 : 1), lean = r(-0.18, 0.18);
+          for (let i = 0; i < p.count; i++) { const y = p.getY(i) + h / 2, a = y / h * tw, x = p.getX(i), z = p.getZ(i); p.setXYZ(i, x * Math.cos(a) - z * Math.sin(a) + lean * y, y, x * Math.sin(a) + z * Math.cos(a)); }
+          g.translate(k ? r(5, 8) : 0, 0, k ? r(-4, 4) : 0); gs.push(g);
+        }
+        return merge(gs);
       }, 0.0, 0.5, 0],
-      [() => {                                                                          // 기울어진 칼날들의 무리
-        const gs = [], n = 6 + Math.floor(r(0, 4)), sp = r(4, 7);
+      [() => {                                                                          // 기울어진 바늘들의 무리
+        const gs = [], n = 5 + Math.floor(r(0, 4)), sp = r(5, 9);
         for (let i = 0; i < n; i++) {
-          const h = r(20, 46), w = r(2.4, 4.6), g = new THREE.BoxGeometry(w, h, r(0.7, 1.2)), p = g.attributes.position;
-          g.translate(0, h / 2, 0); for (let j = 0; j < p.count; j++) if (p.getY(j) > h * 0.5) p.setX(j, p.getX(j) * 0.08);
-          g.rotateZ(r(-0.32, 0.32)); g.rotateX(r(-0.28, 0.28)); g.rotateY(r(0, 6.28));
+          const h = r(30, 62), w = r(2, 3.6), g = new THREE.BoxGeometry(w, h, r(0.5, 0.9), 1, 6, 1), p = g.attributes.position;
+          g.translate(0, h / 2, 0); for (let j = 0; j < p.count; j++) { const y = p.getY(j) / h; p.setX(j, p.getX(j) * (1 - 0.98 * y * y)); }
+          g.rotateZ(r(-0.38, 0.38)); g.rotateX(r(-0.3, 0.3)); g.rotateY(r(0, 6.28));
           const an = r(0, 6.28), d = Math.sqrt(r(0, 1)) * sp; g.translate(Math.cos(an) * d, 0, Math.sin(an) * d); gs.push(g);
         }
         return merge(gs);
