@@ -69,6 +69,13 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
     for (const w of this.walls) if (w) w.position.z = H.z;
   };
   hall.atDoor = function (H) { return H.z - this.zDoor < 3.4 && Math.abs(H.x) < 3.6; };
+  const hh = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  hall.touch = function (H) {                                                        // 기둥에 몸이 겹치면 — 기둥의 65%만 통로가 된다
+    if (Math.abs(H.x) < 3.95) return false;
+    const side = H.x < 0 ? -1 : 1, arr = side < 0 ? this.L : this.R;
+    for (const m of arr) if (m.scale.y > 0.5 && Math.abs(H.z - m.position.z) < 0.75 && hh(Math.round(m.position.z / this.sp), side) < 0.65) return true;
+    return false;
+  };
 
   /* ---------- 떠 있는 큐브 (여섯 가지 얼굴) ---------- */
   const cubes = { group: new THREE.Group(), varG: new THREE.Group(), baseG: new THREE.Group(), items: [], bitems: [], dissolve: 0, dp: 0, t: 0, look: -1, tLook: 0, fl: -1, pend: 0, cool: 0, pitch: 0.2, built: false, ord: [0, 5, 2, 3], oi: 0, runT: 0 };
@@ -110,7 +117,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
         const s = rnd(0.8, 3.4); let x, z; do { x = rnd(-18, 18); z = rnd(-18, 18); } while (Math.hypot(x, z) < 6);
         const y = rnd(s * 0.5 + 0.5, Math.min(5.0, 1.2 + s * 1.3));
         const m = new THREE.Mesh(geo, cm); m.castShadow = true; m.receiveShadow = true; m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); B.add(m);
-        cubes.bitems.push({ m, s, bx: x, by: y, bz: z, x, y, z, ph: rnd(0, 6), spin: new THREE.Vector3(rnd(-0.12, 0.12), 0, rnd(-0.12, 0.12)), boost: 0 });
+        cubes.bitems.push({ m, s, bx: x, by: y, bz: z, x, y, z, ph: rnd(0, 6), spin: new THREE.Vector3(rnd(-0.12, 0.12), 0, rnd(-0.12, 0.12)), boost: 0, portal: Math.random() < 0.65 });
       }
     }
     cubes.varG.visible = false; const G = cubes.varG, tt = 0.04, h = 0.5;
@@ -119,7 +126,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       const m = new THREE.Group(); m.add(new THREE.Mesh(fb, CM.fill));
       for (const a of [-1, 1]) for (const b of [-1, 1]) { const x = new THREE.Mesh(ex, CM.edge); x.position.set(0, a * h, b * h); const y = new THREE.Mesh(ey, CM.edge); y.position.set(a * h, 0, b * h); const z = new THREE.Mesh(ez, CM.edge); z.position.set(a * h, b * h, 0); m.add(x, y, z); }
       m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); G.add(m);
-      cubes.items.push({ m, s0: rnd(0.9, 2.8), s: 1.5, bx: 0, by: 3, bz: -10, x: 0, y: 3, z: -10, ph: rnd(0, 6), spin: new THREE.Vector3(rnd(-0.12, 0.12), 0, rnd(-0.12, 0.12)), boost: 0 });
+      cubes.items.push({ m, s0: rnd(0.9, 2.8), s: 1.5, bx: 0, by: 3, bz: -10, x: 0, y: 3, z: -10, ph: rnd(0, 6), spin: new THREE.Vector3(rnd(-0.12, 0.12), 0, rnd(-0.12, 0.12)), boost: 0, portal: Math.random() < 0.65 });
     }
     cubes.floor = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.MeshBasicMaterial({ color: 0xffffff })); cubes.floor.rotation.x = -Math.PI / 2; G.add(cubes.floor);
     cubes.dark = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshBasicMaterial({ color: 0x030303 })); cubes.dark.rotation.x = -Math.PI / 2; cubes.dark.position.y = -0.01; G.add(cubes.dark);
@@ -160,6 +167,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
     this.dark.visible = !ft; this.wall.visible = c.wall > 0; if (c.wall) { this.wallM.map = this.wtex[c.wall]; this.wallM.needsUpdate = true; }
     this.slit.visible = !!c.slit; this.layout(L);
   };
+  cubes.touch = function (H) { return (this.look < 0 ? this.bitems : this.items).some(it => it.portal && Math.hypot(H.x - it.x, H.z - it.z) < it.s * 0.5 + 0.55); };
   cubes.enter = function () { this.build(); this.dissolve = 0; this.dp = 0; this.t = 0; this.fl = -1; this.cool = 25; this.runT = 0; this.oi = 0; this.group.visible = true; this.bitems.forEach(c => { c.x = c.bx; c.y = c.by; c.z = c.bz; }); this.setLook(-1); };
   cubes.next = function (L) { if (this.fl >= 0) return; this.pend = L; this.fl = 0; this.baseG.visible = this.varG.visible = false; world.floor.visible = false; };
   cubes.update = function (dt, st) {
@@ -188,7 +196,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
     for (const it of (base ? this.bitems : this.items)) {
       const dx = H.x - it.x, dz = H.z - it.z, dist = Math.hypot(dx, dz) || 0.01, R = 3.2 + it.s * 0.8;
       let near = 0;
-      if (dist < R) { near = 1 - dist / R; it.x -= dx / dist * (R - dist) * 1.4 * dt; it.z -= dz / dist * (R - dist) * 1.4 * dt; }         // 가까이 가면 피한다
+      if (dist < R && !it.portal) { near = 1 - dist / R; it.x -= dx / dist * (R - dist) * 1.4 * dt; it.z -= dz / dist * (R - dist) * 1.4 * dt; }         // 가까이 가면 피한다
       else if (st.still > 6 && dist > R + 1 && this.look !== 4) { it.x += dx / dist * 0.4 * dt; it.z += dz / dist * 0.4 * dt; }              // 가만히 있으면 다가온다
       else { it.x += (it.bx - it.x) * 0.12 * dt; it.z += (it.bz - it.z) * 0.12 * dt; }
       it.x = clamp(it.x, -lim, lim); it.z = clamp(it.z, -lim, lim);
@@ -743,6 +751,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
 
   return {
     hall, cubes, core, office, ink, slit, giants, apply, dissolveLook,
+    touch(id, H) { return id === 'hall' ? hall.touch(H) : id === 'cubes' ? cubes.touch(H) : false; },
     update(id, dt, st) { if (id === 'void') giants.update(dt, st); else if (id === 'hall') hall.update(dt, st); else if (id === 'cubes') cubes.update(dt, st); else if (id === 'core') core.update(dt, st); else if (id === 'office') office.update(dt, st); else if (id === 'ink') ink.update(dt, st); else if (id === 'slit') slit.update(dt, st); },
   };
 }

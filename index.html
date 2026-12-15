@@ -10,7 +10,7 @@
 <body>
 <script>addEventListener('error',e=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:8px;top:8px;color:#888;font:11px monospace;z-index:99;max-width:90vw';d.textContent='error: '+(e.message||'module')+' '+(e.filename||'').split('/').pop()+':'+(e.lineno||'');document.body.appendChild(d)});</script>
 <script type="module">
-import { createSpaces } from './spaces.js?v=1216j';
+import { createSpaces } from './spaces.js?v=1216k';
 import { THREE, mountUI, createWorld, lightOn, Figure, darkMat, ghostMat, createAudio, PoseHistory, Jumper, wrapAngle } from './engine.js?v=1203b';
 
 /* =========================================================
@@ -72,7 +72,7 @@ function updateHero(dt) {
   const cb = Math.cos(H.bend), sb = Math.sin(H.bend), bx = wx * cb - wz * sb, bz = wx * sb + wz * cb;
   H.vx += (bx * max - H.vx) * k; H.vz += (bz * max - H.vz) * k;
   H.x += H.vx * dt; H.z += H.vz * dt; H.speed = Math.hypot(H.vx, H.vz);
-  if (space === 'hall') { H.x = clamp(H.x, -3.8, 3.8); H.z = Math.min(H.z, 12); }
+  if (space === 'hall') { H.x = clamp(H.x, -4.2, 4.2); H.z = Math.min(H.z, 12); }
   else if (space === 'cubes') { H.x = clamp(H.x, -24, 24); H.z = clamp(H.z, -24, 24); }
   else if (space === 'office') { const lx = spaces.office.limX; H.x = clamp(H.x, -lx, lx); H.z = clamp(H.z, -85, 14); spaces.office.collide(H); }
   else if (space === 'ink') { H.x = clamp(H.x, spaces.ink.limL, 14); H.z = clamp(H.z, -12, 14); }
@@ -657,12 +657,17 @@ function doSwap(to) {
   const at = { hall: [0, 8], cubes: [0, 16], core: [0, 18], office: [0, 12], ink: [0, 10], slit: [0, 2.8], void: [0, 0] }[to];
   shiftAll(at[0], at[1]); H.yaw = Math.PI; lastYaw = H.yaw; world.cam.yaw = 0;
   { const V = { office: [0.16, 7, 55], ink: [0.14, 8, 50], slit: [0.45, 5.5, 66] }[to] || [0.58, 9.5, 48]; world.cam.pitch = V[0]; world.cam.dist = V[1]; world.camera.fov = V[2]; world.camera.updateProjectionMatrix(); }
-  space = to; spaceT = 0; leadAt = 10; spaces.apply(to); zones.forEach(z => { z.g.visible = to === 'void'; });
+  space = to; spaceT = 0; leadAt = 10; roomStill = 0; spaces.apply(to); zones.forEach(z => { z.g.visible = to === 'void'; });
   if (to === 'hall') spaces.hall.enter(); if (to === 'cubes') spaces.cubes.enter(); if (to === 'core') spaces.core.enter(); if (to === 'office') spaces.office.enter(); if (to === 'ink') spaces.ink.enter(); if (to === 'slit') spaces.slit.enter();
   if (mode === 'lead') go('rejoin');
   nextAt = time + 5;
 }
-let nearT = 0, leadAt = 10;
+let nearT = 0, leadAt = 10, roomStill = 0;
+const GO = ['hall', 'cubes', 'core', 'ink', 'slit'];
+function nextRoom() {                                          // 순서는 없다 — 다섯 공간 중 아무 곳, 세 번에 한 번쯤은 처음의 검은 공간으로
+  if (space !== 'void' && Math.random() < 1 / 3) return 'void';
+  const c = GO.filter(r => r !== space); return c[Math.floor(Math.random() * c.length)];
+}
 function updateSpace(dt) {
   if (trans) {
     trans.t += dt; const white = trans.kind === 'white', quick = trans.kind === 'quick', out = quick ? 0.35 : white ? 1.0 : 2.6, inn = quick ? 0.9 : white ? 2.4 : 2.6;
@@ -673,18 +678,22 @@ function updateSpace(dt) {
   }
   if ((space === 'cubes' || space === 'core') && spaceT >= leadAt && ['follow', 'own', 'opposite', 'ahead', 'cross', 'distant', 'rejoin'].includes(mode)) { go('lead'); leadAt = spaceT + 25; }   // 들어오고 10초 뒤 그림자가 반드시 앞서 간다
   const calm = ['follow', 'own', 'opposite', 'ahead', 'cross', 'distant', 'rejoin', 'lead'].includes(mode);
-  if (space === 'void') { const gi = spaces.giants.hit(H.x, H.z); if (gi >= 0) { startTrans(ROOMS[gi % 5]); return; } }   // 조형물과 겹치면 — 다섯 공간 중 하나로 빨려 들어간다
-  if (space === 'void' && time > 50 && Math.hypot(H.x, H.z) > 36 && calm) startTrans('hall');                    // 멀리 걷다 보면 어느새 복도
-  else if (space === 'hall' && spaces.hall.atDoor(H)) startTrans('cubes', 'white');                                // 문을 열면 빛
+  if (space === 'void') { const gi = spaces.giants.hit(H.x, H.z); if (gi >= 0) { startTrans(nextRoom()); return; } }   // 조형물과 겹치면 — 다섯 공간 중 하나로 빨려 들어간다
+  if (space !== 'void') {
+    roomStill = H.speed < 0.3 ? roomStill + dt : 0;
+    if (roomStill > 6.5 || spaces.touch(space, H)) { roomStill = 0; startTrans(nextRoom()); return; }   // 6.5초 가만히 있거나, 조각에 겹치면 다른 공간으로
+  } else roomStill = 0;
+  if (space === 'void' && time > 50 && Math.hypot(H.x, H.z) > 36 && calm) startTrans(nextRoom());                // 멀리 걷다 보면 어느새 다른 공간
+  else if (space === 'hall' && spaces.hall.atDoor(H)) startTrans(nextRoom(), 'white');                                // 문을 열면 빛
   else if (space === 'office' && spaces.office.atDoor(H)) startTrans('ink', 'white');                              // 끝의 문 너머는 먹 삽화
   else if (space === 'ink') {
     if (spaces.ink.needShift) { spaces.ink.needShift = false; shiftAll(H.x, 10); }                                 // 책장이 넘어가면 다시 앞쪽에서 시작
-    if (spaces.ink.done) { spaces.ink.done = false; startTrans('slit', 'white'); }                                 // 먹 삽화가 끝나면 틈의 방
+    if (spaces.ink.done) { spaces.ink.done = false; startTrans(nextRoom(), 'white'); }                              // 먹 삽화가 끝나면
   }
-  else if (space === 'slit') { if (spaces.slit.done) { spaces.slit.done = false; startTrans('void', 'white'); } }   // 정적이 한참 이어진 뒤 빛으로 나간다
+  else if (space === 'slit') { if (spaces.slit.done) { spaces.slit.done = false; startTrans(nextRoom(), 'white'); } }   // 정적이 한참 이어진 뒤 빛으로 나간다
   else if (space === 'core') {
     const d = Math.hypot(H.x, H.z); nearT = d < 4.6 && H.speed < 1.4 ? nearT + dt : Math.max(0, nearT - dt);
-    if (nearT > 3.5) { nearT = 0; startTrans('ink'); }                                                               // 구에 닿으면 불이 꺼지고 먹 삽화로
+    if (nearT > 3.5) { nearT = 0; startTrans(nextRoom()); }                                                          // 구에 닿으면 불이 꺼진다
   }
 }
 
