@@ -202,7 +202,7 @@ function go(m) {
     case 'ahead':
       P.reset(); P.face = 'move'; E.dur = 11; P.setStyle('B'); break;
     case 'guide':                                             // 앞서 걸으며 길을 알려주다가, 사라져서 등 뒤에 나타난다
-      P.reset(); P.face = 'move'; E.dur = rnd(16, 24); E.gt = 0; P.setStyle('B'); break;
+      P.reset(); P.face = 'move'; P.visT = 1; E.dur = rnd(16, 24); E.gt = 0; P.setStyle('B'); break;
     case 'cross':
       P.reset(); P.face = 'move'; P.uni(1.1); P.setStyle('B'); break;
     case 'distant': {
