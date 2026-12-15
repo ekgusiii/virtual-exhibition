@@ -579,75 +579,111 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
     }
   };
 
-  /* ---------- 거대한 형체들 (void) — 무엇인지 알 수 없는 조형물이 어둠 너머에 서 있다 ---------- */
-  const giants = { group: new THREE.Group(), meshes: [], mists: [], shafts: [], t: 0 }, gv = new THREE.Vector3(), sm3 = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+  /* ---------- 거대한 형체들 (void) — 현대미술의 거대한 조형물이 어둠 속에 서 있다 ----------
+     주변은 온통 검정. 몸 쪽에서 오는 빛에만 깎여 드러나고, 멀리서는 가장자리 윤곽만 희미하게 읽힌다. */
+  const giants = { group: new THREE.Group(), meshes: [], t: 0, uHero: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() } };
   scene.add(giants.group);
+  const GV = `varying vec3 vW; varying vec3 vN;
+    void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`;
+  const GF = `uniform vec3 uHero; uniform vec3 uCam; uniform float uGloss; varying vec3 vW; varying vec3 vN;
+    void main() {
+      vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
+      vec3 V = normalize(uCam - vW);
+      vec3 Lp = vec3(uHero.x, 7.0, uHero.z) - vW; vec3 L = normalize(Lp);
+      float dh = distance(vW.xz, uHero.xz);
+      float reveal = 1.0 - smoothstep(9.0, 32.0, dh);                      // 가까이 가야 면이 드러난다
+      float rimR = 1.0 - smoothstep(12.0, 36.0, dh);                       // 윤곽은 조금 더 멀리서도 읽힌다
+      float diff = max(dot(N, L), 0.0), wrap = 0.5 + 0.5 * dot(N, L);
+      float rim = pow(1.0 - max(dot(N, V), 0.0), 2.2);
+      vec3 Hh = normalize(L + V); float spec = pow(max(dot(N, Hh), 0.0), 26.0 + 70.0 * uGloss) * (0.12 + 0.6 * uGloss);
+      float up = 0.35 + 0.65 * smoothstep(0.0, 16.0, vW.y);                // 밑동은 어둠에 묻힌다
+      float v = ((0.04 + 0.44 * diff + 0.08 * wrap) * up + spec * diff) * reveal + rim * (0.16 + 0.14 * up) * rimR;
+      gl_FragColor = vec4(vec3(v), 1.0);
+    }`;
   {
     let sd = 20261216;
     const r = (a, b) => { sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return a + (((t ^ t >>> 14) >>> 0) / 4294967296) * (b - a); };
     const sgn = () => (r(0, 1) < 0.5 ? -1 : 1);
     const nz = (x, y, z) => Math.sin(x * 0.9 + Math.sin(y * 0.7 + z * 0.5) * 1.7) * 0.5 + Math.sin(z * 1.1 + Math.sin(x * 0.6 - y * 0.8) * 1.3) * 0.35 + Math.sin(y * 0.5 + x * 0.4 + z * 0.7) * 0.25;
-    const gm = new THREE.MeshBasicMaterial({ vertexColors: true });                    // 빛 대신 칠해 둔 명암 — 위쪽과 한쪽 면만 희미하게 밝다
+    const merge = gs => {                                                                // 여러 덩어리를 하나로 (각자의 법선 유지)
+      const q = gs.map(g => { g.computeVertexNormals(); return g.index ? g.toNonIndexed() : g; });
+      let n = 0; for (const g of q) n += g.attributes.position.count;
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
+      for (const g of q) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
+      const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.BufferAttribute(pos, 3)); m.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); return m;
+    };
     const zs = [[16, -9], [-21, 13], [7, 24], [-11, -23], [29, 12]];
     const forms = [
-      [() => {                                                                          // 부풀고 눌린 덩어리
-        const R = r(7, 14), g = new THREE.SphereGeometry(R, 72, 52), p = g.attributes.position, o = [r(0, 9), r(0, 9), r(0, 9)], sy = r(0.7, 1.5);
-        for (let i = 0; i < p.count; i++) {
-          const l = Math.hypot(p.getX(i), p.getY(i), p.getZ(i)) || 1, ux = p.getX(i) / l, uy = p.getY(i) / l, uz = p.getZ(i) / l, d = 1 + 0.32 * nz(ux * 2.2 + o[0], uy * 2.2 + o[1], uz * 2.2 + o[2]) + 0.07 * nz(ux * 6.5 + o[2], uy * 6.5 + o[0], uz * 6.5 + o[1]);
-          p.setXYZ(i, ux * R * d, uy * R * d * sy, uz * R * d);
+      [() => {                                                                          // 구멍이 뚫린 거대한 판
+        const a = r(4.5, 7), b = r(11, 17), ph = r(0, 6), ps = r(0, 6), sh = new THREE.Shape(), hole = new THREE.Path();
+        for (let i = 0; i < 72; i++) { const t = i / 72 * Math.PI * 2, k = 1 + 0.16 * Math.sin(3 * t + ph) + 0.08 * Math.sin(5 * t + ps), x = a * k * Math.cos(t), y = b * k * Math.sin(t) + b; i ? sh.lineTo(x, y) : sh.moveTo(x, y); }
+        const hx = r(-0.6, 0.6), hy = b * r(0.9, 1.2), hr = a * r(0.35, 0.5), hb = b * r(0.18, 0.3);
+        for (let i = 0; i < 48; i++) { const t = -i / 48 * Math.PI * 2, x = hx + hr * Math.cos(t), y = hy + hb * Math.sin(t); i ? hole.lineTo(x, y) : hole.moveTo(x, y); }
+        sh.holes.push(hole); const dp = r(3, 6), g = new THREE.ExtrudeGeometry(sh, { depth: dp, bevelEnabled: true, bevelThickness: 0.7, bevelSize: 0.7, bevelSegments: 5, curveSegments: 1 });
+        g.translate(0, 0, -dp / 2); g.rotateZ(r(-0.06, 0.06)); g.computeVertexNormals(); return g;
+      }, 0.0, 0.3],
+      [() => {                                                                          // 서 있는 아치 — 얇게 휜 띠
+        const R = r(10, 16), g = new THREE.TorusGeometry(R, r(1.0, 1.8), 24, 96, Math.PI * r(0.85, 1.25)), p = g.attributes.position, f = r(2.2, 3.2);
+        for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * f);
+        g.rotateZ(r(-0.25, 0.25)); g.computeVertexNormals(); return g;
+      }, 0.02, 0.9],
+      [() => {                                                                          // 균형을 잡고 쌓인 덩어리
+        const gs = []; let y = 0, R = r(7, 11); const n = 3 + Math.floor(r(0, 2));
+        for (let k = 0; k < n; k++) {
+          const g = new THREE.SphereGeometry(R, 48, 36), p = g.attributes.position, o = r(0, 9), sy = r(0.6, 1.1);
+          for (let i = 0; i < p.count; i++) { const x = p.getX(i), yy = p.getY(i), z = p.getZ(i), d = 1 + 0.16 * nz(x / R * 1.8 + o, yy / R * 1.8, z / R * 1.8 - o); p.setXYZ(i, x * d, yy * d * sy, z * d); }
+          g.translate(r(-0.5, 0.5) * R * 0.5, y + R * sy, r(-0.5, 0.5) * R * 0.5); gs.push(g); y += R * sy * 1.75; R *= r(0.62, 0.8);
         }
-        return g;
-      }, 0.3],
-      [() => {                                                                          // 비틀린 기둥 — 단면이 높이에 따라 돌고, 부풀고, 좁아진다
-        const w = r(4, 8), h = r(22, 42), g = new THREE.BoxGeometry(w, h, r(3, 6), 8, 80, 8), p = g.attributes.position, tw = r(1.4, 3.6) * sgn(), ph = r(0, 6), lean = r(-0.25, 0.25), f = r(0.6, 1.5);
+        return merge(gs);
+      }, 0.05, 0.8],
+      [() => {                                                                          // 비스듬히 잘려 나간 결정체
+        const R = r(10, 16), g = new THREE.IcosahedronGeometry(R, 1), p = g.attributes.position, sx = r(0.7, 1.2), sy = r(1.2, 2.2), sz = r(0.7, 1.2), o = r(0, 9), a = r(0, Math.PI * 2), tl = r(0.35, 0.7);
+        const n0 = Math.sin(tl) * Math.cos(a), n1 = Math.cos(tl), n2 = Math.sin(tl) * Math.sin(a), c = R * sy * r(0.3, 0.55);
         for (let i = 0; i < p.count; i++) {
-          const y = p.getY(i), t = y / h + 0.5, a = t * tw, sc = (0.45 + 0.75 * Math.abs(Math.sin(t * Math.PI * f + ph))) * (1 + 0.07 * nz(p.getX(i) * 0.6, y * 0.35, p.getZ(i) * 0.6)), x = p.getX(i) * sc, z = p.getZ(i) * sc;
+          const ox = p.getX(i), oy = p.getY(i), oz = p.getZ(i), d = 1 + 0.22 * nz(ox * 0.2 + o, oy * 0.2, oz * 0.2 - o);
+          let x = ox * d * sx, y = oy * d * sy, z = oz * d * sz; const s = x * n0 + y * n1 + z * n2 - c; if (s > 0) { x -= n0 * s; y -= n1 * s; z -= n2 * s; }
+          p.setXYZ(i, x, y, z);
+        }
+        g.computeVertexNormals(); return g;
+      }, 0.3, 0.5],
+      [() => {                                                                          // 장대의 숲
+        const gs = [], n = 9 + Math.floor(r(0, 6)), sp = r(5, 9);
+        for (let i = 0; i < n; i++) {
+          const h = r(16, 42), g = new THREE.CylinderGeometry(r(0.25, 0.5), r(0.4, 0.7), h, 12, 1); g.translate(0, h / 2, 0); g.rotateZ(r(-0.07, 0.07)); g.rotateX(r(-0.07, 0.07));
+          const an = r(0, 6.28), d = Math.sqrt(r(0, 1)) * sp; g.translate(Math.cos(an) * d, 0, Math.sin(an) * d); gs.push(g);
+        }
+        return merge(gs);
+      }, 0.0, 0.7],
+      [() => {                                                                          // 작은 덩어리 위에 걸쳐진 긴 판
+        const L = r(22, 32), g1 = new THREE.BoxGeometry(L, r(1.8, 3), r(4, 7)); g1.rotateZ(r(0.05, 0.14) * sgn()); g1.translate(0, r(8, 11), 0);
+        const g2 = new THREE.SphereGeometry(r(5, 7), 40, 30), p = g2.attributes.position, o = r(0, 9);
+        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), d = 1 + 0.15 * nz(x * 0.3 + o, y * 0.3, z * 0.3); p.setXYZ(i, x * d, y * d * 1.5, z * d); }
+        g2.translate(L * r(-0.15, 0.15), 6, 0); return merge([g1, g2]);
+      }, 0.0, 0.2],
+      [() => {                                                                          // 비틀린 기둥 — 단면이 높이에 따라 돌고, 부풀고, 좁아진다
+        const w = r(4, 8), h = r(24, 42), g = new THREE.BoxGeometry(w, h, r(3, 6), 10, 120, 10), p = g.attributes.position, tw = r(1.4, 3.6) * sgn(), ph = r(0, 6), lean = r(-0.25, 0.25), f = r(0.6, 1.5);
+        for (let i = 0; i < p.count; i++) {
+          const y = p.getY(i), t = y / h + 0.5, a = t * tw, sc = 0.45 + 0.75 * Math.abs(Math.sin(t * Math.PI * f + ph)), x = p.getX(i) * sc, z = p.getZ(i) * sc;
           p.setXYZ(i, x * Math.cos(a) - z * Math.sin(a) + lean * h * t * t, y, x * Math.sin(a) + z * Math.cos(a));
         }
-        return g;
-      }, 0.02],
-      [() => {                                                                          // 휘어진 벽 — 얇은 판이 휘고 한쪽이 깎였다
-        const w = r(10, 17), h = r(20, 36), g = new THREE.BoxGeometry(w, h, r(0.9, 1.6), 40, 48, 1), p = g.attributes.position, k = r(0.03, 0.07) * sgn(), cut = r(0.2, 0.5);
-        for (let i = 0; i < p.count; i++) {
-          const x = p.getX(i), u = x / w + 0.5, yy = (p.getY(i) / h + 0.5) * (1 - cut * u);
-          p.setXYZ(i, x, yy * h, p.getZ(i) + k * x * x + 0.8 * nz(x * 0.2, yy * 3, 1));
-        }
-        return g;
-      }, 0.02],
-      [() => {                                                                          // 낮고 넓은 언덕 — 가까이 가기 전에는 무엇인지 알 수 없다
-        const R = r(14, 22), g = new THREE.SphereGeometry(R, 72, 40), p = g.attributes.position, o = r(0, 9);
-        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), d = 1 + 0.18 * nz(x * 0.12 + o, y * 0.12, z * 0.12 - o) + 0.05 * nz(x * 0.4, y * 0.4 + o, z * 0.4); p.setXYZ(i, x * d * 1.1, y * d * 0.34, z * d); }
-        return g;
-      }, 0.5],
-      [() => {                                                                          // 일그러진 고리 — 반쯤 묻혀 서 있다
-        const R = r(8, 13), g = new THREE.TorusGeometry(R, r(1.6, 3.0), 36, 90), p = g.attributes.position, o = r(0, 9);
-        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), d = 1 + 0.3 * nz(x * 0.1 + o, y * 0.1, z * 0.3 - o); p.setXYZ(i, x * d, y * d * 1.3, z * d * 2.2); }
-        g.rotateX(r(-0.4, 0.4)); g.rotateY(r(0, Math.PI));
-        return g;
-      }, 0.35],
+        g.computeVertexNormals(); return g;
+      }, 0.02, 0.6],
     ];
-    const Ld = new THREE.Vector3(0.4, 0.8, 0.45).normalize();
-    const spots = []; let n = 0, tries = 0;
-    while (n < 12 && tries++ < 600) {
+    let n = 0, tries = 0;
+    while (n < 12 && tries++ < 800) {
       const a = r(0, Math.PI * 2), d = r(22, 76), x = Math.cos(a) * d, z = Math.sin(a) * d;
-      if (zs.some(q => Math.hypot(x - q[0], z - q[1]) < 14)) continue;
-      if (giants.group.children.some(m => Math.hypot(x - m.position.x, z - m.position.z) < 26)) continue;
-      const [fn, bury] = forms[n % forms.length], g = fn();
-      g.computeBoundingBox(); g.computeVertexNormals();
-      const y0 = g.boundingBox.min.y, h = g.boundingBox.max.y - y0, ps = g.attributes.position, ns = g.attributes.normal, cl = new Float32Array(ps.count * 3);
-      for (let i = 0; i < ps.count; i++) {
-        const t = clamp((ps.getY(i) - y0) / h, 0, 1), lit = Math.max(0, ns.getX(i) * Ld.x + ns.getY(i) * Ld.y + ns.getZ(i) * Ld.z), v = (0.05 + 0.42 * Math.pow(t, 0.8)) * (0.7 + 0.4 * lit) * (1 - 0.8 * sm3(0.78, 1, t));    // 위쪽 끝은 어둠에 녹는다
-        cl[i * 3] = cl[i * 3 + 1] = cl[i * 3 + 2] = v;
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(cl, 3));
-      g.translate(0, -y0 - h * bury, 0);
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true })); giants.meshes.push(m); m.position.set(x, 0, z); m.rotation.y = r(0, Math.PI * 2);
-      giants.group.add(m); spots.push({ x, z, h }); n++;
+      if (zs.some(q => Math.hypot(x - q[0], z - q[1]) < 16)) continue;
+      if (giants.group.children.some(m => Math.hypot(x - m.position.x, z - m.position.z) < 30)) continue;
+      const [fn, bury, gloss] = forms[n % forms.length], g = fn();
+      g.computeBoundingBox(); const y0 = g.boundingBox.min.y, h = g.boundingBox.max.y - y0; g.translate(0, -y0 - h * bury, 0);
+      const mat = new THREE.ShaderMaterial({ vertexShader: GV, fragmentShader: GF, uniforms: { uHero: giants.uHero, uCam: giants.uCam, uGloss: { value: gloss } } });
+      const m = new THREE.Mesh(g, mat); giants.meshes.push(m); m.position.set(x, 0, z); m.rotation.y = r(0, Math.PI * 2);
+      giants.group.add(m); n++;
     }
   }
   giants.update = function (dt, st) {
     this.t += dt; this.group.rotation.y += dt * 0.005;                                     // 눈치채기 어려울 만큼 천천히, 서 있던 자리가 어긋난다
-    for (const m of this.meshes) { m.getWorldPosition(gv); m.material.color.setScalar(1 - sm3(8, 26, Math.hypot(gv.x - st.H.x, gv.z - st.H.z))); }   // 주변은 온통 검정 — 가까이 가야만 어둠 속에서 드러난다
+    this.uHero.value.set(st.H.x, 0, st.H.z); this.uCam.value.copy(world.camera.position);
   };
 
   /* ---------- 공간 전환 (보이기 · 안개 · 환경광) ---------- */
