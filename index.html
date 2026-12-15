@@ -10,7 +10,7 @@
 <body>
 <script>addEventListener('error',e=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:8px;top:8px;color:#888;font:11px monospace;z-index:99;max-width:90vw';d.textContent='error: '+(e.message||'module')+' '+(e.filename||'').split('/').pop()+':'+(e.lineno||'');document.body.appendChild(d)});</script>
 <script type="module">
-import { createSpaces } from './spaces.js?v=1216n';
+import { createSpaces } from './spaces.js?v=1216o';
 import { THREE, mountUI, createWorld, lightOn, Figure, darkMat, ghostMat, createAudio, PoseHistory, Jumper, wrapAngle } from './engine.js?v=1203b';
 
 /* =========================================================
@@ -144,7 +144,7 @@ X.forEach(s => { s.sgain = 0.45; });
 
 /* ---------- 세계의 상태 ---------- */
 let time = 0, strange = 0, stillT = 0, moveT = 0, stillTotal = 0, say60 = false;
-let mode = 'void', mt = 0, nextAt = 16, nextApproachAt = 62, nextSplitAt = 40, settled = 0;
+let guideDone = 0, mode = 'void', mt = 0, nextAt = 16, nextApproachAt = 62, nextSplitAt = 40, settled = 0;
 let grip = 0.55, turnRate = 0, sharp = 0, lastYaw = Math.PI, detSgn = 1, signSet = false, accept = 0, approachClose = 0, cover = 0, clingT = 0, flickT = 0;
 let inZone = false, zoneT = 0, goneOut = 0, hStyle = 'A', hStyleT = 0, runT = 0;
 let sinceContact = 0, runTotal = 0, goneCount = 0, endType = '', obsT = 0;
@@ -202,7 +202,7 @@ function go(m) {
     case 'ahead':
       P.reset(); P.face = 'move'; E.dur = 11; P.setStyle('B'); break;
     case 'guide':                                             // 앞서 걸으며 길을 알려주다가, 사라져서 등 뒤에 나타난다
-      P.reset(); P.face = 'move'; P.visT = 1; E.dur = rnd(16, 24); E.gt = 0; P.setStyle('B'); break;
+      P.reset(); P.face = 'move'; P.visT = 1; E.dur = rnd(16, 24); E.gt = 0; P.setStyle('B'); guideDone++; ui.say('그림자가 앞서 걷는다.', 5000); break;
     case 'cross':
       P.reset(); P.face = 'move'; P.uni(1.1); P.setStyle('B'); break;
     case 'distant': {
@@ -251,7 +251,7 @@ function startEvent() {
   w.opposite = strange > 0.15 && mv && grip < 0.85 ? 2.5 : 0;
   w.ahead = strange > 0.2 && mv && grip < 0.85 ? 2 : 0;
   w.cross = strange > 0.25 && grip < 0.8 ? 1.8 : 0;
-  w.guide = space === 'void' && strange > 0.1 && mv && grip < 0.85 ? 3.5 : 0;
+  w.guide = space === 'void' && strange > 0.02 && mv && grip < 0.85 ? (guideDone < 1 ? 60 : 6) : 0;     // 그림자의 역할: 앞서 걷다 사라지는 안내자 — 첫 사건으로 곧바로 보여준다
   w.approach = strange > 0.3 && time > nextApproachAt ? (time > nextApproachAt + 40 ? 20 : 8) : 0;
   if (space === 'hall') w.ahead = 6;
   if ((space === 'cubes' || space === 'core') && spaceT > 18) w.lead = 7;
@@ -396,21 +396,21 @@ function update(dt, now) {
   if (time > 780 && mode === 'follow' && !endType) go('ending');                                // 충분히 오래 머물렀다면 결말로   // 도망치면 달라붙는다
   const px0 = P.x, pz0 = P.z;
   switch (mode) {
-    case 'void': {                                             // 처음 20초: 그림자가 없다
+    case 'void': {                                             // 처음 3초: 그림자가 없다
       P.visT = 0;
-      if (time >= 20) go('arrive');
+      if (time >= 3) go('arrive');
       break; }
     case 'arrive': {                                           // 멀리서 나타나 점점 커지며 다가와 몸에 달라붙는다
       P.visT = 1;
       const dx = H.x - P.x, dz = H.z - P.z, d = Math.hypot(dx, dz) || 0.01;
-      let sp = Math.min(0.75 + 0.5 * H.speed, 2.6); if (mt > 45) sp = 3.4; if (d < 2.5) sp = Math.max(sp, 0.9);
+      let sp = Math.min(1.7 + 0.6 * H.speed, 3.6); if (mt > 14) sp = 4.2; if (d < 2.5) sp = Math.max(sp, 0.9);
       const s2 = Math.min(sp, d * 1.5 + 0.3); P.x += dx / d * s2 * dt; P.z += dz / d * s2 * dt;
       P.gait(dt, s2 * 0.9); P.turn(Math.atan2(dx, dz), 2.5, dt);
       const pr = clamp(1 - (d - 1.5) / 5.7, 0, 1);
       P.uni(d > 1.4 ? mix(1.3, 2.1, pr) : 1.0);
       tens = 0.12 + pr * 0.4; mfl = pr * 0.3; dk = pr * 0.12;
       if (d < 0.4) {                                           // 겹치는 순간
-        flickT = 0.5; audio.swell(); audio.step(H.x, H.z, 0, 2.2, 'shadow'); grip = 0.6; sinceContact = 0; go('follow'); nextAt = time + rnd(18, 28);
+        flickT = 0.5; audio.swell(); audio.step(H.x, H.z, 0, 2.2, 'shadow'); grip = 0.6; sinceContact = 0; go('follow'); nextAt = time + rnd(7, 11);
       }
       break; }
     case 'ending': {                                           // 열린 결말: 끝났다는 표시 없이 그대로 머문다
@@ -510,7 +510,7 @@ function update(dt, now) {
         else if (mt > E.dur) { E.sub = 1; mt = 0; P.visT = 0; }
       } else if (E.sub === 1) {                                 // 앞에서 서서히 사라진다
         P.gait(dt, 0);
-        if ((P.vis < 0.12 && mt > 1) || mt > 3.5) { P.place(H.x - fx * 6.5, H.z - fz * 6.5); P.face = 'away'; P.visT = 1; E.sub = 2; mt = 0; }
+        if ((P.vis < 0.12 && mt > 1) || mt > 3.5) { P.place(H.x - fx * 6.5, H.z - fz * 6.5); P.face = 'away'; P.visT = 1; E.sub = 2; mt = 0; ui.say('그림자는 등 뒤에 있다.', 5000); }
       } else {                                                  // 등 뒤에 서서 먼 곳을 바라본다
         P.gait(dt, 0); P.turn(Math.atan2(P.x - H.x, P.z - H.z), 1.2, dt);
         if (mt > 7) go('rejoin');
