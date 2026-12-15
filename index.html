@@ -330,12 +330,11 @@ class Orb {
     this.g.visible = this.v > 0.01;
     if (this.alive && Math.hypot(this.x - H.x, this.z - H.z) < 1.4) this.touch();
   }
-  touch() {
-    this.alive = false; this.wait = rnd(25, 45);
-    const rushed = H.speed > 2.8, calm = H.speed < 1.8;
-    if (rushed) { clingT = 5; grip = Math.max(grip, 0.95); flickT = 0.5; audio.swell(); }         // 서두르면 더 달라붙는다
-    else if (calm) { grip = Math.min(grip, 0.15); audio.swell(); }                                  // 차분히 다가가면 그림자가 풀려난다
-    else { grip = Math.min(1, grip + 0.15); audio.duck(0.4); }
+  touch() {                                                                                      // 닿으면 그림자가 페이드 없이 한순간에 사라진다 (귀신이 뒤를 쫓다 확 없어지듯)
+    this.alive = false; this.wait = rnd(25, 45); grip = 0;
+    if (P.vis > 0.05 && mode !== 'gone' && mode !== 'ending') {
+      P.vis = 0; X.forEach(s => { s.vis = 0; }); go('gone'); audio.duck(0.6);
+    }
   }
 }
 const orbs = [new Orb(), new Orb(), new Orb()];
