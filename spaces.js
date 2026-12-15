@@ -797,6 +797,7 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       for (let t = 0; t < tri; t++) {
         for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, idx ? idx.getX(t * 3 + k) : t * 3 + k);
         if (Math.min(v[0].y, v[1].y, v[2].y) > 6) continue;                          // 높이 떠 있는 부분 아래로는 지나갈 수 있다
+        if (Math.max(v[0].y, v[1].y, v[2].y) < 2.2) { const e1 = v[1].clone().sub(v[0]), e2 = v[2].clone().sub(v[0]), nn = e1.cross(e2).normalize(); if (Math.abs(nn.y) > 0.6) continue; }   // 바닥에 깔린 납작한 면은 닿아도 이동하지 않는다
         const L = Math.max(Math.hypot(v[0].x - v[1].x, v[0].z - v[1].z), Math.hypot(v[1].x - v[2].x, v[1].z - v[2].z), Math.hypot(v[2].x - v[0].x, v[2].z - v[0].z));
         const n = Math.max(1, Math.ceil(L / (CS * 0.7)));
         for (let a = 0; a <= n; a++) for (let b = 0; b <= n - a; b++) {
