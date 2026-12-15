@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>THE OTHER ME</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<script>addEventListener('error',e=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:8px;top:8px;color:#888;font:11px monospace;z-index:99;max-width:90vw';d.textContent='error: '+(e.message||'module')+' '+(e.filename||'').split('/').pop()+':'+(e.lineno||'');document.body.appendChild(d)});</script>
+<script type="module">
+import { createSpaces } from './spaces.js?v=1203b';
+import { THREE, mountUI, createWorld, lightOn, Figure, darkMat, ghostMat, createAudio, PoseHistory, Jumper, wrapAngle } from './engine.js?v=1203b';
+
+/* =========================================================
+   THE OTHER ME — 하나의 공간
+   챕터도, 스테이지도, 버튼도 없다.
+
+   핵심 원리  : 그림자를 피해 달릴수록 더 달라붙고, 가만히 머무르면 서서히 멀어진다 (grip)
+   시작       : 그림자 없는 공간 → 약 20초 뒤 멀리서 나타나 다가와 몸에 달라붙는다
+   중심 사건  : 거대한 그림자가 다가오고, 기다리면 천천히 곁에 나란히 머문다
+   보조 현상  : 독립 · 반대로 · 앞질러 감 · 통과 · 멀리 머묾 · 여러 개로 갈라짐
+   공간 탐색  : 멈춤의 구역(오래 머물면 그림자가 사라진다) · 유혹의 빛(서두르면 더 달라붙는다)
+   캐릭터     : A~F가 관계의 상태에 따라 천천히 바뀐다
+   조작       : WASD 이동 · SPACE 점프 · X 달리기 · 드래그 시점  (터치: 스틱 / JUMP / RUN)
+   ========================================================= */
+const ui = mountUI({ sub: 'I AM NOT MY SHADOW', needsStick: true, back: false });
+const world = createWorld({ angle: 0.62, camDist: 9.5, camPitch: 0.58, camFov: 48 });
+const audio = createAudio();
+const { scene } = world;
+const clamp = THREE.MathUtils.clamp, rnd = (a, b) => a + Math.random() * (b - a), pickOf = a => a[Math.floor(Math.random() * a.length)];
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const mix = (a, b, t) => a + (b - a) * t;
+const kk = (r, dt) => 1 - Math.exp(-r * dt);
+
+const Lo = world.cfg.lightOffset, LD = Math.hypot(Lo.x, Lo.z);
+const SIDE = new THREE.Vector2(Lo.z / LD, -Lo.x / LD);            // 빛에 수직인 방향
+
+/* ---------- 캐릭터 ---------- */
+const hero = new Figure(darkMat()).setVisibleBody(); scene.add(hero.root);
+const keys = new Set();
+const norm = e => ({ ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd' }[e.key] || e.key.toLowerCase());
+addEventListener('keydown', e => { if (e.repeat) return; keys.add(norm(e)); if (e.key.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
+addEventListener('keyup', e => keys.delete(norm(e)));
+addEventListener('blur', () => keys.clear());
+// 개발용 단축키: 1~7 해당 방으로 (6 = 틈의 방, 7 = void) · Shift+Q 현재 방을 나가 처음 화면(void)으로
+const ROOMS = ['hall', 'cubes', 'core', 'office', 'ink', 'slit', 'void'];
+addEventListener('keydown', e => {
+  if (!entered || e.repeat) return;
+  const m = /^Digit([1-7])$/.exec(e.code);
+  if (m) { e.preventDefault(); const to = ROOMS[+m[1] - 1]; if (to !== space) startTrans(to, 'quick'); }
+  else if (e.code === 'KeyQ' && e.shiftKey) { e.preventDefault(); if (space !== 'void') startTrans('void', 'quick'); }
+});
+
+const H = { x: 0, z: 0, yaw: Math.PI, vx: 0, vz: 0, speed: 0, phase: 0, amp: 0, t: 0, run: 0 };
+const J = new Jumper();
+J.onJump = () => audio.step(H.x, H.z, 0, 0.6, 'hero'); J.onLand = () => audio.step(H.x, H.z, 1, 1.5, 'hero');
+const FLOOR = 60;
+let space = 'void', spaceT = 0, trans = null, fadeV = 0;
+function updateHero(dt) {
+  J.update(dt, ui.takeJump());
+  let ix = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0) + ui.stick.x, iz = (keys.has('s') ? 1 : 0) - (keys.has('w') ? 1 : 0) + ui.stick.y;
+  const len = Math.hypot(ix, iz); if (len > 1) { ix /= len; iz /= len; }
+  const sy = Math.sin(world.cam.yaw), cy = Math.cos(world.cam.yaw), k = kk(9, dt);
+  const want = (ui.running && len > 0.1) ? 1 : 0; H.run += (want - H.run) * kk(6, dt);
+  const max = 2.3 + 3.7 * H.run;
+  H.vx += ((ix * cy + iz * sy) * max - H.vx) * k; H.vz += ((-ix * sy + iz * cy) * max - H.vz) * k;
+  H.x += H.vx * dt; H.z += H.vz * dt; H.speed = Math.hypot(H.vx, H.vz);
+  if (space === 'hall') { H.x = clamp(H.x, -3.8, 3.8); H.z = Math.min(H.z, 12); }
+  else if (space === 'cubes') { H.x = clamp(H.x, -24, 24); H.z = clamp(H.z, -24, 24); }
+  else if (space === 'office') { const lx = spaces.office.limX; H.x = clamp(H.x, -lx, lx); H.z = clamp(H.z, -85, 14); spaces.office.collide(H); }
+  else if (space === 'ink') { H.x = clamp(H.x, spaces.ink.limL, 14); H.z = clamp(H.z, -12, 14); }
+  else if (space === 'slit') { H.x = clamp(H.x, -1.1, 1.1); H.z = clamp(H.z, -0.3, 3.6); }
+  else {
+    const lim = space === 'core' ? 26 : FLOOR, r = Math.hypot(H.x, H.z); if (r > lim) { H.x *= lim / r; H.z *= lim / r; }
+    if (space === 'core' && r < 3.3) { H.x *= 3.3 / (r || 1); H.z = r ? H.z * 3.3 / r : 3.3; }                 // 받침대는 지나갈 수 없다
+  }
+  if (H.speed > 0.15) H.yaw += wrapAngle(Math.atan2(H.vx, H.vz) - H.yaw) * kk(9, dt);
+  const pp = H.phase; H.phase += H.speed * dt * (3.3 - 0.9 * H.run); H.t += dt;
+  H.amp += (Math.min(1, H.speed / max) - H.amp) * kk(8, dt);
+  if (H.speed > 0.4 && Math.floor(H.phase / Math.PI) !== Math.floor(pp / Math.PI)) audio.step(H.x, H.z, Math.floor(H.phase / Math.PI) % 2, 1, 'hero');
+}
+const hist = new PoseHistory(6);
+
+/* ---------- 그림자 개체 ---------- */
+const tmpS = new THREE.Vector3();
+class Shade {
+  constructor() {
+    this.fig = new Figure(ghostMat()).setShadowOnly(); scene.add(this.fig.root); this.fig.root.visible = false;
+    Object.assign(this, { x: 0, z: 0, yaw: Math.PI, phase: 0, amp: 0, run: 0, y: 0, cr: 0, t: rnd(0, 50), armsUp: 0, lean: 0, tilt: 0, sit: 0, vis: 0, visT: 0, sp: 0, glide: false, face: 'move', style: 'A', sgain: 0.8, lastPh: 0, gh: 0, gtilt: 0, hy: 0, ghFloat: 0 });
+    this.scl = new THREE.Vector3(1, 1, 1); this.tg = { sx: 1, sy: 1, sz: 1, armsUp: 0, lean: 0, tilt: 0, sit: 0 };
+    this.drift = new THREE.Vector3(1, 1, 1);
+  }
+  setStyle(k) { if (k !== this.style) { this.style = k; this.fig.setStyle(k, true); } }
+  place(x, z) { this.x = x; this.z = z; }
+  reset() { const g = this.tg; g.sx = g.sy = g.sz = 1; g.armsUp = g.lean = g.tilt = g.sit = 0; this.glide = false; }
+  uni(u) { this.tg.sx = this.tg.sy = this.tg.sz = u; }
+  ease(dt, rs = 0.5) {                                        // 목표 형태로 천천히 변한다
+    const g = this.tg, k = kk(rs, dt);
+    this.scl.x += (g.sx - this.scl.x) * k; this.scl.y += (g.sy - this.scl.y) * k; this.scl.z += (g.sz - this.scl.z) * k;
+    this.armsUp += (g.armsUp - this.armsUp) * kk(0.5, dt); this.lean += (g.lean - this.lean) * kk(0.6, dt); this.tilt += (g.tilt - this.tilt) * kk(0.6, dt);
+    this.sit += (g.sit - this.sit) * kk(0.8, dt);
+    this.vis += (this.visT - this.vis) * kk(0.9, dt);
+  }
+  turn(ty, rate, dt) { this.yaw += wrapAngle(ty - this.yaw) * kk(rate, dt); }
+  gait(dt, sp, snd = true) {
+    this.sp = sp;
+    const run = clamp((sp - 2.0) / 2.2, 0, 1); this.run += (run - this.run) * kk(6, dt);
+    const g = this.glide ? 0 : clamp(sp / 0.8, 0, 1); this.amp += (g - this.amp) * kk(3, dt);
+    const pp = this.phase; this.phase += sp * dt * (2.7 - 0.5 * this.run);
+    if (snd && this.amp > 0.25 && Math.floor(this.phase / Math.PI) !== Math.floor(pp / Math.PI)) audio.step(this.x, this.z, Math.floor(this.phase / Math.PI) % 2, this.sgain * (0.7 + 0.5 * this.scl.y), 'shadow');
+  }
+  walk(tx, tz, vmax, dt, ease = 1.2) {                        // 목표 지점으로 걸어간다
+    const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz); let sp = 0;
+    if (d > 0.05) {
+      sp = Math.min(vmax, d * ease + 0.05); this.x += dx / d * sp * dt; this.z += dz / d * sp * dt;
+      if (this.face === 'move' && d > 0.25) this.turn(Math.atan2(dx, dz), 5, dt);
+    }
+    this.gait(dt, sp); return d;
+  }
+  copy(d, snd = false) {                                       // 몸의 동작을 그대로 따라 한다
+    this.yaw = d.yaw; this.run = d.run || 0; this.y = d.y || 0; this.cr = d.crouch || 0;
+    const pp = this.phase; this.phase = d.phase; this.amp = d.amp; this.sp = d.amp * 2;
+    if (snd && d.amp > 0.3 && Math.floor(d.phase / Math.PI) !== Math.floor(pp / Math.PI)) audio.step(this.x, this.z, Math.floor(d.phase / Math.PI) % 2, this.sgain * 0.7, 'shadow');
+  }
+  render(t) {
+    const v = smooth(this.vis);
+    this.fig.root.visible = v > 0.015;
+    if (!this.fig.root.visible) return;
+    tmpS.set(this.scl.x * this.drift.x * v, Math.min(this.scl.y * this.drift.y, 2.3) * v, this.scl.z * this.drift.z * v);
+    const g = this.gh;                                          // 귀신처럼: 발걸음이 사라지고, 팔은 늘어지고, 고개가 꺾이고, 몸이 뜬다
+    this.fig.apply({ x: this.x, z: this.z, yaw: this.yaw, phase: this.phase, amp: this.amp * (1 - 0.9 * g), t: this.t, run: this.run * (1 - g), y: this.y + g * (0.2 + 0.1 * Math.sin(this.t * 0.9)), crouch: this.cr, sit: this.sit, armsUp: this.armsUp, lean: this.lean + g * 0.32, headTilt: this.tilt + g * this.gtilt, headYaw: g * this.hy }, tmpS);
+  }
+}
+const P = new Shade(); P.vis = P.visT = 0;                 // 그림자 (처음 20초는 아예 없다)
+const X = [new Shade(), new Shade(), new Shade()];         // 갈라져 나온 그림자들
+X.forEach(s => { s.sgain = 0.45; });
+
+/* ---------- 세계의 상태 ---------- */
+let time = 0, strange = 0, stillT = 0, moveT = 0, stillTotal = 0, say60 = false;
+let mode = 'void', mt = 0, nextAt = 16, nextApproachAt = 62, nextSplitAt = 40, settled = 0;
+let grip = 0.55, turnRate = 0, sharp = 0, lastYaw = Math.PI, detSgn = 1, signSet = false, accept = 0, approachClose = 0, cover = 0, clingT = 0, flickT = 0;
+let inZone = false, zoneT = 0, goneOut = 0, hStyle = 'A', hStyleT = 0, runT = 0;
+let sinceContact = 0, runTotal = 0, goneCount = 0, endType = '', obsT = 0;
+let glow = 1, warm = 0, dark = 0, tension = 0, motion = 0;
+const E = { dur: 0, sub: 0, sgn: 1, bt: 0, beh: '', lastBeh: '', wx: 0, wz: 0, ox: 0, oz: 0, wt: 0, dwell: 0 };
+const FOLLOW = 0.28;
+let ghT = 2, ghStall = false, ghTwitch = 0;
+let extrasOn = false, extrasT = 0, extrasDur = 0;
+
+/* 그림자가 혼자 하는 행동들 */
+const BEH = {
+  wander() { P.reset(); ring(2.6, 5); P.uni(rnd(0.9, 1.15)); P.face = 'move'; return [10, 20, 0.75]; },
+  stand()  { P.reset(); hold(); return [8, 12, 0.7]; },
+  grow()   { P.reset(); hold(); P.uni(1.6); return [10, 14, 0.7]; },
+  shrink() { P.reset(); hold(); P.uni(0.55); return [8, 12, 0.7]; },
+  tall()   { P.reset(); hold(); P.tg.sx = P.tg.sz = 0.55; P.tg.sy = 1.7; return [9, 13, 0.7]; },
+  wide()   { P.reset(); hold(); P.tg.sx = P.tg.sz = 1.6; P.tg.sy = 0.7; return [9, 13, 0.7]; },
+  away()   { P.reset(); hold(); P.face = 'away'; return [8, 12, 0.7]; },
+  arms()   { P.reset(); hold(); P.tg.armsUp = 1; P.tg.tilt = 0.12; return [8, 11, 0.7]; },
+  sit()    { P.reset(); hold(); P.tg.sit = 1; P.face = 'away'; return [10, 16, 0.7]; },
+  glide()  { P.reset(); ring(3, 5); P.glide = true; P.face = 'free'; return [9, 13, 0.55]; },
+  near()   { P.reset(); const dx = P.x - H.x, dz = P.z - H.z, d = Math.hypot(dx, dz) || 1; wp(H.x + dx / d * 2.5, H.z + dz / d * 2.5); return [10, 14, 0.5]; },
+};
+const BN = Object.keys(BEH);
+let wpx = 0, wpz = 0, wpv = 0.7;
+const wp = (x, z) => { wpx = x; wpz = z; };
+const hold = () => wp(P.x, P.z);
+const ring = (a, b) => { const an = rnd(0, Math.PI * 2), r = rnd(a, b); wp(H.x + Math.cos(an) * r, H.z + Math.sin(an) * r); };
+function nextBeh() {
+  let n; do { n = pickOf(BN); } while (n === E.lastBeh || (n === 'wander' && E.lastBeh === 'glide') || (n === 'sit' && P.sit > 0.5));
+  E.lastBeh = E.beh = n; const [a, b, v] = BEH[n](); E.bt = rnd(a, b); wpv = v;
+  P.setStyle(n === 'grow' || n === 'wide' ? 'F' : 'B');
+}
+function runBeh(dt) {                                         // 그림자가 혼자 산다 (몸과 상관없이)
+  E.bt -= dt;
+  const dist = Math.hypot(wpx - P.x, wpz - P.z);
+  if (E.bt <= 0 || (dist < 0.15 && ['wander', 'glide', 'peel', 'near'].includes(E.beh))) nextBeh();
+  if (Math.hypot(P.x - H.x, P.z - H.z) > 9 && E.beh !== 'near') { E.lastBeh = E.beh = 'near'; BEH.near(); E.bt = 12; wpv = 0.9; }
+  const px = P.x, pz = P.z; P.walk(wpx, wpz, wpv, dt);
+  const nearH = Math.hypot(P.x - H.x, P.z - H.z) < 0.4;
+  if (P.face === 'hero' && !nearH) P.turn(Math.atan2(H.x - P.x, H.z - P.z), 1.1, dt);
+  else if (P.face === 'away' && !nearH) P.turn(Math.atan2(P.x - H.x, P.z - H.z), 1.1, dt);
+  else if (P.face === 'free') { /* 제멋대로 */ }
+  else if (P.face === 'move' && dist <= 0.25) P.turn(Math.atan2(H.x - P.x, H.z - P.z) + 0.6, 0.4, dt);
+}
+
+/* ---------- 모드 전환 ---------- */
+function go(m) {
+  mode = m; mt = 0; E.sub = 0; E.sgn = Math.random() < 0.5 ? -1 : 1;
+  switch (m) {
+    case 'own':
+      P.reset(); P.face = 'move'; wp(H.x + SIDE.x * E.sgn * 3.8, H.z + SIDE.y * E.sgn * 3.8); wpv = 1.1; E.beh = E.lastBeh = 'peel'; E.bt = 4; E.dur = rnd(28, 50); P.setStyle('B'); audio.duck(0.5); break;
+    case 'opposite':
+      P.reset(); P.face = 'move'; E.ox = P.x - H.x; E.oz = P.z - H.z; E.dur = rnd(16, 24); E.wt = 0; P.setStyle('B'); break;
+    case 'ahead':
+      P.reset(); P.face = 'move'; E.dur = 11; P.setStyle('B'); break;
+    case 'cross':
+      P.reset(); P.face = 'move'; P.uni(1.1); P.setStyle('B'); break;
+    case 'distant': {
+      P.reset(); P.face = 'move'; const an = rnd(0, Math.PI * 2), r = 6.6;
+      E.wx = H.x + Math.cos(an) * r; E.wz = H.z + Math.sin(an) * r; P.uni(rnd(1.2, 1.5)); E.dur = rnd(26, 40); P.setStyle('B'); break; }
+    case 'lead': {                                            // 그림자가 먼저 앞서 걸어가 멈춘다. 따라가면 공간이 바뀐다
+      P.reset(); P.face = 'move'; P.setStyle('B'); E.dur = 60; E.wt = 0; spaces.cubes.dissolve = 0;
+      if (space === 'core') { E.wx = 0; E.wz = 4.6; }
+      else { const an = rnd(0, Math.PI * 2); E.wx = clamp(H.x + Math.cos(an) * 7, -20, 20); E.wz = clamp(H.z + Math.sin(an) * 7, -20, 20); }
+      break; }
+    case 'void': P.visT = 0; break;
+    case 'ending': {                                          // S9 열린 결말: 지금까지의 경험이 마지막 상태를 만든다
+      killExtras();
+      if (goneCount >= 1 && stillTotal >= runTotal) endType = 'alone';              // 그림자가 사라지고 캐릭터만 남는다
+      else if (runTotal > 40 && runTotal > stillTotal * 0.8) endType = 'clinging';  // 그림자가 여전히 달라붙어 있다
+      else if (settled >= 2) endType = 'together';                                  // 나란히 존재한다
+      else if (stillTotal > time * 0.5) endType = 'distant';                        // 멀리 떨어져 독립적으로 존재한다
+      else endType = 'apart';                                                       // 서로 다른 방향을 바라본다
+      P.reset(); P.face = 'move'; P.visT = endType === 'alone' ? 0 : 1; E.wt = 0;
+      if (endType === 'distant') { const an = rnd(0, Math.PI * 2); E.wx = H.x + Math.cos(an) * 6.6; E.wz = H.z + Math.sin(an) * 6.6; P.setStyle('B'); }
+      if (endType === 'apart') P.setStyle('B');
+      if (endType === 'together') P.setStyle('A');
+      if (endType === 'clinging') { P.setStyle('F'); grip = 1; }
+      break; }
+    case 'gone': killExtras(); P.visT = 0; goneOut = 0; goneCount++; break;
+    case 'arrive': {                                          // 멀리서 나타나 천천히 다가온다
+      const an = rnd(0, Math.PI * 2);
+      P.place(H.x + Math.cos(an) * 7.2, H.z + Math.sin(an) * 7.2); P.reset(); P.face = 'move'; P.setStyle('B'); P.uni(1.3); P.scl.set(1.3, 1.3, 1.3);
+      P.vis = 0; P.visT = 1; P.yaw = Math.atan2(H.x - P.x, H.z - P.z); P.amp = 0; break; }
+    case 'follow': P.setStyle('A'); signSet = false; break;
+    case 'rejoin': P.setStyle('A'); P.face = 'move'; break;
+    case 'approach': {
+      killExtras(); P.reset(); P.setStyle('B'); P.face = 'move'; E.dwell = 0; accept = 0;
+      const an = rnd(0, Math.PI * 2); E.ox = Math.cos(an) * 6.8; E.oz = Math.sin(an) * 6.8; break; }          // 먼저 멀리 걸어 나가 커진다
+    case 'settle': P.setStyle('A'); E.wt = 0; audio.duck(1.2); break;
+    case 'companion':
+      E.dur = rnd(50, 70); settled++; grip = 0.3; audio.swell(); ui.say('함께 있어도 괜찮다.', 9000); break;
+    case 'leave': P.setStyle('B'); break;
+  }
+}
+function startEvent() {
+  const mv = H.speed > 0.5 || moveT > 0.5, still = stillT > 2;
+  const w = {};
+  w.own = grip < 0.6 && strange > 0.08 ? 2 + (still ? 3 : 0) : 0;
+  w.distant = strange > 0.4 && grip < 0.55 ? 2 + (still ? 1.5 : 0) : 0;
+  w.opposite = strange > 0.15 && mv && grip < 0.85 ? 2.5 : 0;
+  w.ahead = strange > 0.2 && mv && grip < 0.85 ? 2 : 0;
+  w.cross = strange > 0.25 && grip < 0.8 ? 1.8 : 0;
+  w.approach = strange > 0.3 && time > nextApproachAt ? (time > nextApproachAt + 40 ? 20 : 8) : 0;
+  if (space === 'hall') w.ahead = 6;
+  if ((space === 'cubes' || space === 'core') && spaceT > 18) w.lead = 7;
+  if (space !== 'void') w.approach = 0;
+  let tot = 0; for (const k in w) tot += w[k];
+  if (tot <= 0) { nextAt = time + 4; return; }
+  let r = Math.random() * tot, pick = 'own';
+  for (const k in w) { if ((r -= w[k]) <= 0) { pick = k; break; } }
+  go(pick);
+}
+
+/* ---------- 갈라진 그림자들 ---------- */
+function startExtras() {
+  extrasOn = true; extrasT = 0; extrasDur = rnd(32, 55);
+  const n = 1 + Math.floor(Math.random() * 3), base = rnd(0, Math.PI * 2);
+  X.forEach((s, i) => {
+    s.active = i < n; if (!s.active) return;
+    s.place(P.x, P.z); s.vis = 0; s.visT = 1; s.reset(); s.uni(rnd(0.8, 1.25)); s.scl.set(s.tg.sx, s.tg.sy, s.tg.sz); s.setStyle(Math.random() < 0.5 ? 'A' : 'B'); s.face = 'move';
+    const an = base + i * (Math.PI * 2 / n) + rnd(-0.4, 0.4), r = rnd(2.4, 5);
+    s.ox = Math.cos(an) * r; s.oz = Math.sin(an) * r; s.kind = Math.random() < 0.6 ? 'mimic' : 'wander'; s.delay = rnd(0.5, 1.7); s.state = 'out'; s.bt = rnd(2, 8); s.wx = s.x; s.wz = s.z; s.dying = 0;
+  });
+}
+function killExtras() { extrasOn = false; X.forEach(s => { if (s.active) { s.active = false; s.visT = 0; } }); nextSplitAt = time + rnd(40, 80); }
+function updateExtras(dt, now) {
+  X.forEach(s => {
+    if (!s.active && s.vis < 0.01) return;
+    s.t += dt; s.ease(dt, 0.6);
+    if (s.active) {
+      if (s.dying) {                                           // 몸 쪽으로 돌아가 사라진다
+        const d = hist.sample(now, 0.4); const dd = s.walk(d.x, d.z, 1.8 + H.speed, dt);
+        s.dying += dt; if (dd < 0.6 || s.dying > 8) { s.visT = 0; s.active = false; }
+      } else if (s.kind === 'mimic') {
+        const d = hist.sample(now, s.delay);
+        s.x += (d.x + s.ox - s.x) * kk(1.5, dt); s.z += (d.z + s.oz - s.z) * kk(1.5, dt); s.copy(d, true);
+      } else {
+        s.bt -= dt; if (s.bt <= 0) { const an = rnd(0, Math.PI * 2), r = rnd(2.4, 5.2); s.wx = H.x + Math.cos(an) * r; s.wz = H.z + Math.sin(an) * r; s.bt = rnd(7, 16); }
+        s.walk(s.wx, s.wz, 0.7, dt);
+        if (Math.hypot(s.wx - s.x, s.wz - s.z) < 0.25) s.turn(Math.atan2(H.x - s.x, H.z - s.z) + 0.5, 0.4, dt);
+      }
+    }
+    s.y = s.active && s.kind === 'mimic' ? s.y : 0; s.render(now);
+  });
+  if (extrasOn) {
+    extrasT += dt;
+    if (extrasT > extrasDur) { extrasOn = false; X.forEach(s => { if (s.active) s.dying = 0.01; }); nextSplitAt = time + rnd(40, 80); }
+  }
+}
+
+/* ---------- 공간의 장치들: 멈춤의 구역 · 유혹의 빛 ---------- */
+const zones = [[16, -9], [-21, 13], [7, 24], [-11, -23], [29, 12]].map(([x, z]) => {
+  const g = new THREE.Group(); g.position.set(x, 0.02, z);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.25, 2.4, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.17, depthWrite: false }));
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(2.25, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.045, depthWrite: false }));
+  g.add(ring, disc); scene.add(g); return { x, z, r: 2.3, g };
+});
+class Orb {
+  constructor() {
+    this.g = new THREE.Group();
+    this.core = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
+    this.halo = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false }));
+    this.g.add(this.core, this.halo); scene.add(this.g); this.v = 0; this.alive = false; this.wait = rnd(2, 10); this.ph = rnd(0, 6);
+  }
+  spawn() {
+    for (let i = 0; i < 20; i++) {
+      const an = rnd(0, Math.PI * 2), r = rnd(11, 26); this.x = Math.cos(an) * r; this.z = Math.sin(an) * r;
+      if (Math.hypot(this.x - H.x, this.z - H.z) > 9) break;
+    }
+    this.alive = true; this.v = 0;
+  }
+  update(dt) {
+    if (space !== 'void') this.alive = false;
+    if (!this.alive) { this.wait -= dt; if (this.wait <= 0 && entered && space === 'void') this.spawn(); this.v += (0 - this.v) * kk(2, dt); }
+    else this.v += (1 - this.v) * kk(0.8, dt);
+    this.ph += dt; const b = 1.05 + Math.sin(this.ph * 1.3) * 0.14;
+    this.g.position.set(this.x || 0, b, this.z || 0); this.g.scale.setScalar(Math.max(0.001, this.v * (1 + 0.08 * Math.sin(this.ph * 3.1))));
+    this.g.visible = this.v > 0.01;
+    if (this.alive && Math.hypot(this.x - H.x, this.z - H.z) < 1.4) this.touch();
+  }
+  touch() {
+    this.alive = false; this.wait = rnd(25, 45);
+    const rushed = H.speed > 2.8, calm = H.speed < 1.8;
+    if (rushed) { clingT = 5; grip = Math.max(grip, 0.95); flickT = 0.5; audio.swell(); }         // 서두르면 더 달라붙는다
+    else if (calm) { grip = Math.min(grip, 0.15); audio.swell(); }                                  // 차분히 다가가면 그림자가 풀려난다
+    else { grip = Math.min(1, grip + 0.15); audio.duck(0.4); }
+  }
+}
+const orbs = [new Orb(), new Orb(), new Orb()];
+
+/* ---------- 달라붙는 정도 (grip): 도망갈수록 ↑, 가만히 있으면 ↓ ---------- */
+const FROZEN = ['lead', 'void', 'arrive', 'approach', 'settle', 'companion', 'leave', 'gone', 'ending'];
+function updateGrip(dt) {
+  const dyaw = Math.abs(wrapAngle(H.yaw - lastYaw)) / Math.max(dt, 1e-3); lastYaw = H.yaw;
+  turnRate += (dyaw - turnRate) * kk(5, dt);
+  sharp = clamp((turnRate - 2.5) / 4, 0, 1) * clamp(H.speed / 2, 0, 1);       // 급하게 방향을 틀면 불안정해진다
+  runT = H.run > 0.5 && H.speed > 2 ? runT + dt : Math.max(0, runT - dt * 2);
+  if (FROZEN.includes(mode)) return;
+  let tgt = grip, rate = 0;
+  if (clingT > 0) { clingT -= dt; tgt = 1; rate = 0.5; }
+  else if (stillT > 3) { tgt = 0; rate = 0.05 * (inZone ? 3 : 1); }                // 일정 시간 가만히 있으면 서서히 떨어진다
+  else if (H.run > 0.5 && H.speed > 2) { tgt = 1; rate = 0.16; }                   // 달릴수록 더 달라붙는다
+  else if (H.speed > 0.4) { tgt = 0.6; rate = 0.07; }                              // 천천히 걸으면 자연스럽게 따라온다
+  grip += clamp(tgt - grip, -rate * dt, rate * dt);
+  grip = clamp(grip + sharp * 0.25 * dt, 0, 1);
+}
+
+/* ---------- 캐릭터의 상태 (A~F): 하나의 행동이 아니라 관계의 상태로 정해진다 ---------- */
+function updateHeroStyle(dt) {
+  hStyleT += dt; if (hStyleT < 10) return;
+  const sc = { A: 0.35, B: 0, C: 0, D: 0, E: 0, F: 0 };
+  sc.C = 0.9 * clamp((grip - 0.7) / 0.3, 0, 1) + (mode === 'approach' && approachClose > 0.5 && accept < 0.5 ? 0.8 : 0);
+  sc.F = extrasOn ? 0.75 : 0;
+  sc.D = stillT > 35 ? 0.8 : 0;
+  sc.E = mode === 'gone' || (inZone && zoneT > 6) ? 0.85 : 0;
+  sc.B = mode === 'own' || mode === 'distant' ? 0.6 : (mode === 'companion' || (mode === 'ending' && ['together', 'apart', 'distant'].includes(endType)) ? 0.55 : 0);
+  if (mode === 'ending' && endType === 'clinging') sc.C = 0.95;
+  if (mode === 'ending' && endType === 'alone') sc.E = 0.85;
+  let best = 'A'; for (const k in sc) if (sc[k] > sc[best]) best = k;
+  if (best !== hStyle) { hStyle = best; hero.setStyle(best); hStyleT = 0; }
+}
+
+/* ---------- 메인 갱신 ---------- */
+function update(dt, now) {
+  time += dt; mt += dt; P.t += dt;
+  const heroMoving = H.speed > 0.4;
+  stillT = heroMoving ? 0 : stillT + dt; moveT = heroMoving ? moveT + dt : 0; if (!heroMoving) stillTotal += dt;
+  // 낯섦은 시간이 지날수록, 특히 가만히 있을수록 자란다
+  if (mode !== 'companion' && mode !== 'settle') strange = Math.min(1, strange + dt * (1 / 200 + (stillT > 3 ? 1 / 150 : 0)));
+  else strange += (0.3 - strange) * kk(0.08, dt);
+  if (!say60 && stillTotal > 70) { say60 = true; ui.say('반응하지 않아도 괜찮다.', 8000); }
+
+  if (mode !== 'void' && mode !== 'arrive') sinceContact += dt;
+  if (H.run > 0.5 && H.speed > 2) runTotal += dt;
+  const sFx = strange * smooth((sinceContact - 12) / 25);              // S1 기본 추종 → 일정 시간 뒤 S2 어긋남
+  updateGrip(dt);
+  inZone = space === 'void' && zones.some(z => Math.hypot(H.x - z.x, H.z - z.z) < z.r); zoneT = inZone ? zoneT + dt : 0;
+  const attached = !FROZEN.includes(mode);
+  let tens = attached ? 0.1 + grip * 0.3 : strange * 0.18, mfl = attached ? grip * 0.45 : 0, dk = 0;
+  if (inZone) { mfl = Math.max(mfl, 0.3); tens = Math.min(tens, 0.1); }
+  if (zoneT > 1.0 && !FROZEN.includes(mode) && mode !== 'rejoin') go('gone');             // 멈춤의 구역에서 오래 머물면 그림자가 사라진다
+
+  if (['opposite', 'ahead', 'cross', 'distant'].includes(mode) && grip > 0.85) go('rejoin');
+  if (time > 780 && mode === 'follow' && !endType) go('ending');                                // 충분히 오래 머물렀다면 결말로   // 도망치면 달라붙는다
+  const px0 = P.x, pz0 = P.z;
+  switch (mode) {
+    case 'void': {                                             // 처음 20초: 그림자가 없다
+      P.visT = 0;
+      if (time >= 20) go('arrive');
+      break; }
+    case 'arrive': {                                           // 멀리서 나타나 점점 커지며 다가와 몸에 달라붙는다
+      P.visT = 1;
+      const dx = H.x - P.x, dz = H.z - P.z, d = Math.hypot(dx, dz) || 0.01;
+      let sp = Math.min(0.75 + 0.5 * H.speed, 2.6); if (mt > 45) sp = 3.4; if (d < 2.5) sp = Math.max(sp, 0.9);
+      const s2 = Math.min(sp, d * 1.5 + 0.3); P.x += dx / d * s2 * dt; P.z += dz / d * s2 * dt;
+      P.gait(dt, s2 * 0.9); P.turn(Math.atan2(dx, dz), 2.5, dt);
+      const pr = clamp(1 - (d - 1.5) / 5.7, 0, 1);
+      P.uni(d > 1.4 ? mix(1.3, 2.1, pr) : 1.0);
+      tens = 0.12 + pr * 0.4; mfl = pr * 0.3; dk = pr * 0.12;
+      if (d < 0.4) {                                           // 겹치는 순간
+        flickT = 0.5; audio.swell(); audio.step(H.x, H.z, 0, 2.2, 'shadow'); grip = 0.6; sinceContact = 0; go('follow'); nextAt = time + rnd(18, 28);
+      }
+      break; }
+    case 'ending': {                                           // 열린 결말: 끝났다는 표시 없이 그대로 머문다
+      P.face = 'move';
+      if (endType === 'alone') { P.visT = 0; P.gait(dt, 0); }
+      else if (endType === 'clinging') {
+        const d = hist.sample(now, 0.12); P.x += (d.x - P.x) * kk(8, dt); P.z += (d.z - P.z) * kk(8, dt); P.copy(d);
+        P.tg.sx = P.tg.sz = 1.7; P.tg.sy = 1.25; tens = 0.5; mfl = 0.4; dk = 0.18;
+      } else if (endType === 'together') {
+        const d = hist.sample(now, 0.8); P.x += (H.x + SIDE.x * 1.3 - P.x) * kk(1.6, dt); P.z += (H.z + SIDE.y * 1.3 - P.z) * kk(1.6, dt); P.copy(d, true); P.tg.sx = P.tg.sy = P.tg.sz = 1;
+      } else if (endType === 'distant') {
+        const dd = P.walk(E.wx, E.wz, 0.9, dt, 1.0); P.uni(1.35);
+        if (dd < 0.3) P.turn(Math.atan2(P.x - H.x, P.z - H.z), 0.6, dt);
+      } else {                                                 // apart: 곁에 있지만 서로 다른 방향을 바라본다
+        const tx = H.x + SIDE.x * 3.4, tz = H.z + SIDE.y * 3.4; P.walk(tx, tz, 0.9, dt, 0.5);
+        P.turn(H.yaw + Math.PI, 0.5, dt); P.tg.sx = P.tg.sy = P.tg.sz = 1.05;
+      }
+      break; }
+    case 'gone': {                                             // 그림자가 사라지고 캐릭터만 남는다
+      P.visT = 0; P.gait(dt, 0);
+      goneOut = inZone ? 0 : goneOut + dt;
+      if (goneOut > 4) go('arrive');
+      break; }
+    case 'follow': {                                           // 그림자는 나를 따라온다
+      const inst = 1 - grip;
+      const lag = 0.12 + inst * 0.45 + sFx * 0.7 * (0.5 + 0.5 * Math.sin(time * 0.13 + 1.3)) * (0.5 + 0.5 * Math.sin(time * 0.057)) * (0.4 + 0.6 * inst)
+                + sharp * 0.5 * (0.5 + 0.5 * Math.sin(time * 7));
+      const d = hist.sample(now, lag);
+      const det = smooth((0.4 - grip) / 0.4);                  // 가만히 있을수록 서서히 떨어진다
+      if (grip > 0.5) signSet = false; else if (!signSet && grip < 0.4) { detSgn = Math.random() < 0.5 ? -1 : 1; signSet = true; }
+      const tx = d.x + SIDE.x * detSgn * 3.8 * det, tz = d.z + SIDE.y * detSgn * 3.8 * det, px = P.x, pz = P.z;
+      const k = det > 0.02 ? kk(1.2 + 6 * (1 - det), dt) : kk(8, dt);
+      P.x += (tx - P.x) * k; P.z += (tz - P.z) * k;
+      if (det < 0.05) { P.copy(d); P.yaw += Math.sin(time * 9) * 0.35 * sharp; }
+      else { const sp = Math.hypot(P.x - px, P.z - pz) / dt; P.gait(dt, sp); if (sp > 0.15) P.turn(Math.atan2(P.x - px, P.z - pz), 4, dt); P.y = 0; P.cr = 0; }
+      P.armsUp += (0 - P.armsUp) * kk(2, dt); P.sit += (0 - P.sit) * kk(2, dt);
+      // 계속 도망가면 그림자가 커지거나 몸을 뒤덮는다
+      cover += ((clamp((grip - 0.65) / 0.35, 0, 1) * (0.4 + 0.6 * clamp(runT / 5, 0, 1))) - cover) * kk(0.8, dt);
+      P.tg.sx = P.tg.sz = 1 + 1.0 * cover; P.tg.sy = 1 + 0.45 * cover; P.tg.sit = 0; P.tg.armsUp = 0;
+      P.setStyle(cover > 0.55 ? 'F' : det > 0.3 ? 'B' : 'A');
+      tens = Math.max(tens, 0.1 + cover * 0.6); mfl = Math.max(mfl, cover * 0.5); dk = cover * 0.28;
+      if (grip < 0.12 && mt > 1) go('own');                    // 완전히 떨어졌다
+      else if (time >= nextAt && mt > 1) startEvent();
+      break; }
+    case 'rejoin': {
+      const d = hist.sample(now, FOLLOW), dist = P.walk(d.x, d.z, 1.8 + H.speed * 1.5 + 2 * grip, dt, 1.5);
+      P.tg.sx = P.tg.sy = P.tg.sz = 1; P.tg.sit = 0; P.tg.armsUp = 0; P.tg.lean = 0; P.tg.tilt = 0; P.glide = false;
+      if (dist < 0.35) { go('follow'); nextAt = time + rnd(10, 22) * mix(1, 0.5, strange); }
+      break; }
+    case 'lead': {
+      const dd = P.walk(E.wx, E.wz, 1.1, dt, 0.8); const hd = Math.hypot(H.x - P.x, H.z - P.z);
+      if (dd < 0.4) P.turn(Math.atan2(H.x - P.x, H.z - P.z), 1.2, dt);
+      if (space === 'cubes') {
+        if (hd < 4.5 && dd < 1.5) E.wt += dt; else E.wt = Math.max(0, E.wt - dt * 0.5);
+        spaces.cubes.dissolve = clamp(E.wt / 5, 0, 1); spaces.dissolveLook(spaces.cubes.dissolve); dk = spaces.cubes.dissolve * 0.2;
+        if (spaces.cubes.dissolve >= 1) startTrans('core', 'dark');
+      } else if (mt > E.dur) go('rejoin');
+      if (mt > E.dur + 30) go('rejoin');
+      break; }
+    case 'own': {
+      runBeh(dt);
+      if (mt > E.dur || grip > 0.58) go('rejoin');            // 다시 움직이면 그림자가 돌아온다
+      break; }
+    case 'opposite': {                                         // 몸과 반대 방향으로 움직인다
+      const px = P.x, pz = P.z;
+      if (heroMoving) {
+        E.ox -= 2 * H.vx * dt; E.oz -= 2 * H.vz * dt;
+        const r = Math.hypot(E.ox, E.oz); if (r > 5.5) { E.ox *= 5.5 / r; E.oz *= 5.5 / r; }
+        P.x = H.x + E.ox; P.z = H.z + E.oz;
+        const sp = Math.hypot(P.x - px, P.z - pz) / dt; P.gait(dt, sp);
+        if (sp > 0.3) P.turn(Math.atan2(P.x - px, P.z - pz), 6, dt);
+        E.wt = 0;
+      } else {                                                 // 몸이 멈추면 혼자 서성인다
+        E.wt -= dt; if (E.wt <= 0) { const an = rnd(0, Math.PI * 2), r = rnd(2, 4); E.wx = H.x + Math.cos(an) * r; E.wz = H.z + Math.sin(an) * r; E.wt = rnd(5, 9); }
+        P.walk(E.wx, E.wz, 0.8, dt); E.ox = P.x - H.x; E.oz = P.z - H.z;
+      }
+      if (mt > E.dur) go('rejoin');
+      break; }
+    case 'ahead': {                                            // 몸을 앞질러 가서 기다린다
+      const fx = Math.sin(H.yaw), fz = Math.cos(H.yaw);
+      if (E.sub === 0) {
+        const tx = H.x + fx * 4.2, tz = H.z + fz * 4.2;
+        P.walk(tx, tz, Math.max(1.6, H.speed + 1.4), dt, 1.6);
+        if (mt > E.dur * 0.6 && Math.hypot(tx - P.x, tz - P.z) < 0.5) { E.sub = 1; mt = 0; P.face = 'hero'; }
+        if (mt > E.dur) { E.sub = 1; mt = 0; P.face = 'hero'; }
+      } else {
+        P.gait(dt, 0); P.turn(Math.atan2(H.x - P.x, H.z - P.z), 1.2, dt);
+        if (mt > 4.5) go('rejoin');
+      }
+      break; }
+    case 'cross': {                                            // 몸의 앞을 지나, 몸을 통과해 간다
+      if (E.sub === 0) {
+        const tx = H.x + SIDE.x * E.sgn * 4.4, tz = H.z + SIDE.y * E.sgn * 4.4;
+        const d = P.walk(tx, tz, 1.8, dt, 1.5); if (d < 0.35 || mt > 8) { E.sub = 1; mt = 0; P.gait(dt, 0); }
+      } else if (E.sub === 1) {
+        P.gait(dt, 0); P.turn(Math.atan2(H.x - P.x, H.z - P.z), 2, dt);
+        if (mt > 1.6) { E.sub = 2; mt = 0; }
+      } else if (E.sub === 2) {
+        const tx = H.x - SIDE.x * E.sgn * 4.4, tz = H.z - SIDE.y * E.sgn * 4.4;
+        const dx = tx - P.x, dz = tz - P.z, d = Math.hypot(dx, dz), sp = 1.45;
+        if (d > 0.1) { P.x += dx / d * sp * dt; P.z += dz / d * sp * dt; P.turn(Math.atan2(dx, dz), 5, dt); }
+        P.gait(dt, d > 0.1 ? sp : 0);
+        if (d < 0.4 || mt > 12) { E.sub = 3; mt = 0; }
+      } else if (mt > 3) go('rejoin');
+      break; }
+    case 'distant': {                                          // 멀리 떨어져 머문다
+      if (E.sub === 0) {
+        const d = P.walk(E.wx, E.wz, 1.4, dt, 1.2); if (d < 0.3) { E.sub = 1; mt = 0; E.beh = ''; E.bt = 0; wp(P.x, P.z); }
+      } else {
+        E.bt -= dt; if (E.bt <= 0) { const n = pickOf(['stand', 'away', 'stand', 'sit']); P.reset(); P.uni(1.3); if (n === 'away') P.face = 'away'; else P.face = 'hero'; if (n === 'sit') P.tg.sit = 1; E.bt = rnd(8, 14); }
+        P.gait(dt, 0);
+        const dd = Math.hypot(P.x - H.x, P.z - H.z);
+        if (P.face === 'hero') P.turn(Math.atan2(H.x - P.x, H.z - P.z), 0.9, dt); else P.turn(Math.atan2(P.x - H.x, P.z - H.z), 0.9, dt);
+        if (mt > E.dur || dd > 11) go('rejoin');
+      }
+      break; }
+    case 'approach': {                                         // 거대한 그림자가 천천히 다가온다 (중심 경험)
+      if (E.sub === 0) {                                       // 몸에서 멀어지며 점점 커진다
+        const d = P.walk(H.x + E.ox, H.z + E.oz, 1.7, dt, 1.0);
+        const pr = clamp(1 - d / 6.8, 0, 1); P.uni(mix(1, 2.2, pr));
+        tens = 0.1 + pr * 0.15;
+        if (d < 0.5 || mt > 14) { E.sub = 1; mt = 0; P.face = 'move'; }
+        break;
+      }
+      P.face = 'move';
+      const dx = H.x - P.x, dz = H.z - P.z, d = Math.hypot(dx, dz) || 0.01;
+      if (heroMoving) accept = Math.max(0, accept - dt * 0.25);                       // 움직이면 다시 추격
+      else if (stillT > 1 && d < 6.5) accept = Math.min(1, accept + dt / 9);         // 가만히 머무는 동안 태도가 서서히 변한다
+      const minD = heroMoving ? 2.2 : 0;
+      let sp = heroMoving ? Math.min(0.9 + H.speed * 0.5, 2.8) : mix(0.5, 0.2, accept);
+      if (d > 8) sp = 3.2;
+      if (d > minD + 0.05) { const s2 = Math.min(sp, (d - minD) * 1.2 + 0.05); P.x += dx / d * s2 * dt; P.z += dz / d * s2 * dt; P.gait(dt, s2 * 0.9, true); } else P.gait(dt, 0);
+      P.turn(Math.atan2(dx, dz) + Math.sin(time * 2.1) * 0.35 * (1 - accept), 2.5, dt);   // 처음엔 압박하듯 흔들린다
+      approachClose = 1 - clamp((d - 2) / 5, 0, 1);
+      const pulse = 1 + 0.1 * Math.sin(time * 2.3) * (1 - accept);
+      P.tg.sx = P.tg.sy = P.tg.sz = mix(2.2, 1.6, approachClose) * pulse;
+      tens = (0.25 + approachClose * 0.65) * (1 - 0.7 * accept); mfl = approachClose * 0.5 * (1 - 0.8 * accept); dk = approachClose * 0.3 * (1 - accept);
+      if (accept > 0.92 && d < 4) go('settle');
+      else if (mt > 170) go('settle');
+      break; }
+    case 'settle': {                                           // 곁으로 자리를 잡는다
+      E.wt += dt;
+      const e = smooth((E.wt - 0.8) / 5.5), tx = H.x + SIDE.x * 1.3, tz = H.z + SIDE.y * 1.3;
+      const px = P.x, pz = P.z; P.x += (tx - P.x) * kk(0.9, dt) * (0.3 + e); P.z += (tz - P.z) * kk(0.9, dt) * (0.3 + e);
+      P.gait(dt, Math.hypot(P.x - px, P.z - pz) / dt * 0.9, false);
+      P.tg.sx = P.tg.sy = P.tg.sz = 1; P.tg.armsUp = 0; P.tg.lean = 0; P.tg.tilt = 0;
+      P.turn(H.yaw, 0.8 * (0.2 + e), dt);
+      tens = (1 - e) * 0.3;
+      if (E.wt > 6.5) go('companion');
+      break; }
+    case 'companion': {                                        // 사라지지도, 흡수되지도 않고 나란히 존재한다
+      const d = hist.sample(now, 0.8);
+      P.x += (H.x + SIDE.x * 1.3 - P.x) * kk(1.6, dt); P.z += (H.z + SIDE.y * 1.3 - P.z) * kk(1.6, dt);
+      P.copy(d, true); P.tg.sx = P.tg.sy = P.tg.sz = 1;
+      if (mt > E.dur) go('leave');
+      break; }
+    case 'leave': {                                            // 곁에 있었지만, 그림자는 다시 제 길을 간다
+      if (mt < 0.1) { P.reset(); P.face = 'move'; wp(H.x - SIDE.x * 4, H.z - SIDE.y * 4); wpv = 0.8; }
+      P.walk(wpx, wpz, 0.8, dt, 0.8);
+      if (mt > 7) { grip = 0.15; ui.say('나는 그림자가 아니다.', 8000); nextApproachAt = time + rnd(55, 85); E.lastBeh = E.beh = 'peel'; E.bt = 3; E.dur = rnd(30, 45); if (settled >= 1 && time > 420) go('ending'); else { mode = 'own'; mt = 0; } }
+      break; }
+  }
+
+  // 갈라짐: 같은 공간 어디서든 일어난다 (다가올 때는 제외)
+  if (!extrasOn && !X.some(s => s.active) && strange > 0.32 && time > nextSplitAt && ['follow', 'own', 'opposite', 'ahead', 'distant'].includes(mode)) startExtras();
+
+  // 크기와 형태가 계속 조금씩 변한다 (낯섦이 커질수록 더)
+  const amt = (mode === 'companion' || mode === 'settle' ? 0.25 : 1) * sFx;
+  const a = amt * 0.2;
+  P.drift.set(1 + a * Math.sin(time * 0.31), 1 + a * 1.4 * Math.sin(time * 0.23 + 1.7) + a * 0.5 * Math.sin(time * 0.57), 1 + a * Math.sin(time * 0.27 + 3.1));
+
+  /* 멈춤의 구역은 그림자가 들어올 수 없는 영역이다 */
+  if (space === 'void' && mode !== 'gone') for (const z of zones) for (const s of [P, ...X]) {
+    const dx = s.x - z.x, dz = s.z - z.z, d = Math.hypot(dx, dz) || 0.01;
+    if (d < z.r + 0.5) { s.x = z.x + dx / d * (z.r + 0.5); s.z = z.z + dz / d * (z.r + 0.5); }
+  }
+  /* 귀신 같은 움직임: 떨어져 나갈 때·혼자 있을 때 그림자는 걷지 않고 미끄러지며, 멈췄다가 툭 움직인다 */
+  {
+    const gtg = mode === 'follow' ? smooth((0.4 - grip) / 0.4)
+      : (['own', 'distant', 'lead', 'opposite'].includes(mode) || (mode === 'ending' && ['distant', 'apart'].includes(endType))) ? 1 : 0;
+    P.gh += (gtg - P.gh) * kk(1.0, dt);
+    if (P.gh > 0.12) {
+      ghT -= dt;
+      if (ghT <= 0) {
+        ghStall = !ghStall;
+        if (ghStall) { ghT = rnd(0.35, 1.0); P.gtilt = rnd(-0.9, 0.9); P.hy = rnd(-1.0, 1.0); ghTwitch = 0.25; }   // 멈춘 순간 고개가 툭 꺾인다
+        else ghT = rnd(1.4, 3.8);
+      }
+      if (ghStall) { P.x = px0; P.z = pz0; }                                           // 뚝, 멈춘다
+      if (!ghStall && mode === 'follow') P.hy += (clamp(wrapAngle(Math.atan2(H.x - P.x, H.z - P.z) - P.yaw), -1.1, 1.1) - P.hy) * kk(1.5, dt);   // 걸어가면서 뒤돌아본다
+      ghTwitch = Math.max(0, ghTwitch - dt);
+      if (ghTwitch > 0) P.yaw += Math.sin(time * 70) * 0.05 * (ghTwitch / 0.25) * P.gh;
+    }
+    const gd = P.gh * 0.22;
+    P.drift.y *= 1 + gd; P.drift.x *= 1 - gd * 0.45; P.drift.z *= 1 - gd * 0.45;       // 위로 길게 늘어난다
+    tens = Math.max(tens, P.gh * 0.22);
+  }
+  P.ease(dt, mode === 'approach' ? 0.3 : 0.5);
+  if (mode !== 'follow' && mode !== 'companion') { P.y = 0; P.cr = 0; }
+
+  // 빛과 소리
+  const wOn = mode === 'companion' || (mode === 'ending' && endType === 'together');
+  const gNoise = mode === 'own' || mode === 'distant' ? 0.025 * Math.sin(time * 1.7) * Math.sin(time * 0.43) : 0;     // 그림자를 바라볼 때의 미세한 환경 변화
+  glow += ((wOn ? 1.18 : mode === 'ending' ? 0.88 : 1) + gNoise - glow) * kk(0.7, dt);
+  warm += ((wOn ? 1 : 0) - warm) * kk(0.5, dt);
+  tension += (tens - tension) * kk(0.8, dt); dark += (dk - dark) * kk(1, dt);
+  flickT = Math.max(0, flickT - dt); updateHeroStyle(dt); orbs.forEach(o => o.update(dt));
+  spaceT += dt; spaces.update(space, dt, { H, P, still: stillT }); updateSpace(dt);
+  audio.tension(tension); audio.muffle(mfl); ui.dark(dark);
+  const mo = mode === 'companion' || mode === 'follow' || mode === 'settle' ? 0 : P.sp * 0.55 + (mode === 'approach' ? 0.35 : 0);
+  motion += (mo - motion) * kk(2, dt);
+  audio.shadow(P.x, P.z, motion);
+}
+
+/* ---------- 공간과 공간 전환 ---------- */
+const spaces = createSpaces(THREE, scene, world, Figure, audio);
+const fadeEl = document.createElement('div');
+fadeEl.style.cssText = 'position:fixed;inset:0;z-index:4;pointer-events:none;opacity:0;background:#000';
+document.body.appendChild(fadeEl);
+function shiftAll(nx, nz) {                                  // 그림자와의 관계는 그대로, 좌표만 옮긴다
+  const dx = nx - H.x, dz = nz - H.z;
+  H.x = nx; H.z = nz; P.x += dx; P.z += dz; wpx += dx; wpz += dz; E.wx += dx; E.wz += dz;
+  X.forEach(s => { s.x += dx; s.z += dz; if (s.wx !== undefined) { s.wx += dx; s.wz += dz; } });
+  hist.buf.forEach(b => { b.pose = { ...b.pose, x: b.pose.x + dx, z: b.pose.z + dz }; });
+  world.cam.target.x += dx; world.cam.target.z += dz; world.lightFocus.x += dx; world.lightFocus.z += dz;
+}
+function startTrans(to, kind = 'dark') { if (!trans) trans = { to, kind, t: 0, done: false }; else if (kind === 'quick' && trans.done) trans = { to, kind, t: 0, done: false }; }
+function doSwap(to) {
+  const at = { hall: [0, 8], cubes: [0, 16], core: [0, 18], office: [0, 12], ink: [0, 10], slit: [0, 2.8], void: [0, 0] }[to];
+  shiftAll(at[0], at[1]); H.yaw = Math.PI; lastYaw = H.yaw; world.cam.yaw = 0;
+  { const V = { office: [0.16, 7, 55], ink: [0.14, 8, 50], slit: [0.45, 5.5, 66] }[to] || [0.58, 9.5, 48]; world.cam.pitch = V[0]; world.cam.dist = V[1]; world.camera.fov = V[2]; world.camera.updateProjectionMatrix(); }
+  space = to; spaceT = 0; leadAt = 10; spaces.apply(to); zones.forEach(z => { z.g.visible = to === 'void'; });
+  if (to === 'hall') spaces.hall.enter(); if (to === 'cubes') spaces.cubes.enter(); if (to === 'core') spaces.core.enter(); if (to === 'office') spaces.office.enter(); if (to === 'ink') spaces.ink.enter(); if (to === 'slit') spaces.slit.enter();
+  if (mode === 'lead') go('rejoin');
+  nextAt = time + 5;
+}
+let nearT = 0, leadAt = 10;
+function updateSpace(dt) {
+  if (trans) {
+    trans.t += dt; const white = trans.kind === 'white', quick = trans.kind === 'quick', out = quick ? 0.35 : white ? 1.0 : 2.6, inn = quick ? 0.9 : white ? 2.4 : 2.6;
+    fadeEl.style.background = white ? '#fff' : '#000';
+    if (!trans.done) { fadeV = clamp(trans.t / out, 0, 1); if (trans.t >= out) { doSwap(trans.to); trans.done = true; trans.t = 0; } }
+    else { fadeV = 1 - clamp(trans.t / inn, 0, 1); if (trans.t >= inn) { fadeV = 0; trans = null; } }
+    fadeEl.style.opacity = fadeV.toFixed(3); return;
+  }
+  if ((space === 'cubes' || space === 'core') && spaceT >= leadAt && ['follow', 'own', 'opposite', 'ahead', 'cross', 'distant', 'rejoin'].includes(mode)) { go('lead'); leadAt = spaceT + 25; }   // 들어오고 10초 뒤 그림자가 반드시 앞서 간다
+  const calm = ['follow', 'own', 'opposite', 'ahead', 'cross', 'distant', 'rejoin', 'lead'].includes(mode);
+  if (space === 'void' && time > 50 && Math.hypot(H.x, H.z) > 36 && calm) startTrans('hall');                    // 멀리 걷다 보면 어느새 복도
+  else if (space === 'hall' && spaces.hall.atDoor(H)) startTrans('cubes', 'white');                                // 문을 열면 빛
+  else if (space === 'office' && spaces.office.atDoor(H)) startTrans('ink', 'white');                              // 끝의 문 너머는 먹 삽화
+  else if (space === 'ink') {
+    if (spaces.ink.needShift) { spaces.ink.needShift = false; shiftAll(H.x, 10); }                                 // 책장이 넘어가면 다시 앞쪽에서 시작
+    if (spaces.ink.done) { spaces.ink.done = false; startTrans('slit', 'white'); }                                 // 먹 삽화가 끝나면 틈의 방
+  }
+  else if (space === 'slit') { if (spaces.slit.done) { spaces.slit.done = false; startTrans('void', 'white'); } }   // 정적이 한참 이어진 뒤 빛으로 나간다
+  else if (space === 'core') {
+    const d = Math.hypot(H.x, H.z); nearT = d < 4.6 && H.speed < 1.4 ? nearT + dt : Math.max(0, nearT - dt);
+    if (nearT > 3.5) { nearT = 0; startTrans('office'); }                                                            // 구에 닿으면 불이 꺼진다
+  }
+}
+
+/* ---------- 메인 루프 ---------- */
+let entered = false, enterTime = 0, last = performance.now() / 1000, headYaw = 0;
+const fwd = new THREE.Vector3(), cold = new THREE.Color(1, 1, 1), hot = new THREE.Color(1, 0.93, 0.82);
+ui.onEnter(() => {
+  entered = true; audio.start(); enterTime = performance.now() / 1000;
+  setTimeout(() => ui.hint((ui.isTouch ? '왼쪽 스틱 · JUMP · RUN' : 'W A S D &nbsp;·&nbsp; SPACE 점프 &nbsp;·&nbsp; X 달리기') + ' &nbsp;·&nbsp; 드래그로 시점', 6500), 4500);
+});
+
+function frame() {
+  const now = performance.now() / 1000, dt = Math.min(0.05, now - last); last = now;
+  const el = entered ? now - enterTime : 0;
+  if (entered) updateHero(dt);
+  const hp = { x: H.x, z: H.z, yaw: H.yaw, phase: H.phase, amp: H.amp, t: H.t, run: H.run, y: J.y, crouch: J.cr };
+  hist.push(now, hp);
+  if (entered && el > 2) update(dt, now);
+
+  // 몸은 가만히 있을 때 그림자 쪽을 바라본다
+  const watching = ['own', 'distant', 'approach', 'arrive', 'cross', 'ahead', 'leave', 'lead'].includes(mode) && stillT > 1;
+  const want = watching ? clamp(wrapAngle(Math.atan2(P.x - H.x, P.z - H.z) - H.yaw), -1.1, 1.1) * 0.85 : 0;
+  headYaw += (want - headYaw) * kk(0.9, dt);
+  hero.apply({ ...hp, headYaw });
+  P.render(now);
+  updateExtras(dt, now);
+
+  if (space === 'office') { world.cam.yaw = 0; world.cam.pitch = 0.16; world.cam.dist = 7; }                       // 사무실에서는 시점이 고정된다
+  else if (space === 'ink') { world.cam.yaw = 0; world.cam.pitch = 0.14; world.cam.dist = 8; }
+  else if (space === 'cubes' && spaces.cubes.look >= 0) { world.cam.yaw = 0; world.cam.pitch += (spaces.cubes.pitch - world.cam.pitch) * Math.min(1, dt * 1.5); world.cam.dist = 7.5; }
+  else if (space === 'slit') world.cam.yaw = clamp(world.cam.yaw, -1.3, 1.3);
+  world.updateCamera(dt, H.x, H.z, 4);
+  hero.root.visible = space !== 'slit';                                                                            // 틈의 방은 1인칭 — 몸이 보이지 않는다
+  if (space === 'slit') { const yw = world.cam.yaw, pt = (world.cam.pitch - 0.45) * 0.9, cp = Math.cos(pt); world.camera.position.set(H.x, 1.35, H.z); world.camera.lookAt(H.x - Math.sin(yw) * cp, 1.35 - Math.sin(pt), H.z - Math.cos(yw) * cp); } world.updateLight(dt, H.x, H.z, 1.4);
+  world.spot.color.copy(cold).lerp(hot, warm);
+  world.spot.intensity = world.cfg.intensity * glow * (1 - 0.45 * Math.sin(clamp(flickT / 0.5, 0, 1) * Math.PI)) * (entered ? lightOn(el) : 0);
+  world.camera.getWorldDirection(fwd); audio.listener(world.camera.position, fwd);
+  world.render();
+  requestAnimationFrame(frame);
+}
+frame();
+window.__ome = {
+  H, P, X, J, world, zones, orbs, get mode() { return mode; }, get grip() { return grip; }, set grip(v) { grip = v; }, get accept() { return accept; }, get hStyle() { return hStyle; }, get endType() { return endType; }, setStats(o) { if ('settled' in o) settled = o.settled; if ('run' in o) runTotal = o.run; if ('still' in o) stillTotal = o.still; if ('gone' in o) goneCount = o.gone; }, get sinceContact() { return sinceContact; }, get strange() { return strange; }, get time() { return time; }, get extras() { return extrasOn; },
+  get space() { return space; }, goto(id) { startTrans(id); }, spaces, skip(sec) { time += sec; strange = Math.min(1, strange + sec / 200); }, set strange(v) { strange = v; }, set nextAt(v) { nextAt = v; }, set nextApproachAt(v) { nextApproachAt = v; },
+  force(m) { go(m); }, startExtras, setHero(x, z) { H.x = x; H.z = z; }, say: m => ui.say(m, 4000),
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>THE OTHER ME — 03 Choose Distance</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<script type="module">
+import { THREE, mountUI, createWorld, lightOn, Figure, darkMat, ghostMat, createAudio, PoseHistory, Jumper, wrapAngle } from './engine.js';
+
+/* =========================================================
+   03. 거리 두기 — 멈추면 떨어지고, 움직이면 함께 간다
+   - 함께 감: 걷거나 뛰면 그림자가 몸에 붙어 따라온다 ("함께 있어도 괜찮다.")
+   - 멈춰 서 있으면: 그림자가 자연스럽게 몸에서 떨어져 나가 제 삶을 산다 ("나는 그림자가 아니다.")
+   - 다시 움직이면 그림자가 걸어서 돌아와 곁에 붙는다
+   - SPACE: 점프 · X: 달리기
+   ========================================================= */
+const ui = mountUI({ sub: '03 — CHOOSE DISTANCE', needsStick: true });
+const world = createWorld({ angle: 0.6, camDist: 9.5, camPitch: 0.58, camFov: 48 });
+const audio = createAudio();
+const { scene } = world;
+const clamp = THREE.MathUtils.clamp, rnd = (a, b) => a + Math.random() * (b - a);
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+
+const hero = new Figure(darkMat()).setVisibleBody(); scene.add(hero.root);
+const ghost = new Figure(ghostMat()).setShadowOnly(); scene.add(ghost.root);
+
+/* ---------- 입력 ---------- */
+const keys = new Set();
+const norm = e => ({ ArrowUp: 'w', ArrowDown: 's', ArrowLeft: 'a', ArrowRight: 'd' }[e.key] || e.key.toLowerCase());
+addEventListener('keydown', e => { if (e.repeat) return; keys.add(norm(e)); if (e.key.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
+addEventListener('keyup', e => keys.delete(norm(e)));
+addEventListener('blur', () => keys.clear());
+
+const H = { x: 0, z: 0, yaw: Math.PI, vx: 0, vz: 0, speed: 0, phase: 0, amp: 0, t: 0, run: 0 };
+const J = new Jumper();
+J.onJump = () => audio.step(H.x, H.z, 0, 0.6, 'hero'); J.onLand = () => audio.step(H.x, H.z, 1, 1.5, 'hero');
+function updateHero(dt) {
+  J.update(dt, ui.takeJump());
+  let ix = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0) + ui.stick.x, iz = (keys.has('s') ? 1 : 0) - (keys.has('w') ? 1 : 0) + ui.stick.y;
+  const len = Math.hypot(ix, iz); if (len > 1) { ix /= len; iz /= len; }
+  const sy = Math.sin(world.cam.yaw), cy = Math.cos(world.cam.yaw), k = 1 - Math.exp(-9 * dt);
+  const want = (ui.running && len > 0.1) ? 1 : 0; H.run += (want - H.run) * (1 - Math.exp(-6 * dt));
+  const max = 2.3 + 2.1 * H.run;
+  H.vx += ((ix * cy + iz * sy) * max - H.vx) * k; H.vz += ((-ix * sy + iz * cy) * max - H.vz) * k;
+  H.x += H.vx * dt; H.z += H.vz * dt; H.speed = Math.hypot(H.vx, H.vz);
+  if (H.speed > 0.15) H.yaw += wrapAngle(Math.atan2(H.vx, H.vz) - H.yaw) * (1 - Math.exp(-9 * dt));
+  const pp = H.phase; H.phase += H.speed * dt * (3.3 - 0.9 * H.run); H.t += dt;
+  H.amp += (Math.min(1, H.speed / max) - H.amp) * (1 - Math.exp(-8 * dt));
+  if (H.speed > 0.4 && Math.floor(H.phase / Math.PI) !== Math.floor(pp / Math.PI)) audio.step(H.x, H.z, Math.floor(H.phase / Math.PI) % 2, 1, 'hero');
+}
+const hist = new PoseHistory(6);
+
+/* ---------- 그림자 ---------- */
+const Lo = world.cfg.lightOffset, LD = Math.hypot(Lo.x, Lo.z);
+const SIDE = new THREE.Vector2(Lo.z / LD, -Lo.x / LD);            // 빛에 수직인 방향
+const AWAY = new THREE.Vector2(-Lo.x / LD, -Lo.z / LD);           // 그림자가 뻗는 방향
+const shadowLen = s => { const h = Math.min(1.45 * s, Lo.y - 0.4); return LD * h / (Lo.y - h); };
+const G = { lastPh: 0, x: 0, z: 0, yaw: Math.PI, phase: 0, amp: 0, t: 0, run: 0, armsUp: 0, lean: 0, headTilt: 0 };
+const scl = new THREE.Vector3(1, 1, 1);
+const T = { x: 0, z: 0, sx: 1, sy: 1, sz: 1, armsUp: 0, lean: 0, tilt: 0, speed: 0.7, glide: false, face: 'hero' };
+let mode = 'together', bt = 0, current = 'peel', lastB = '', stillT = 0, moveT = 0, motion = 0, glow = 1, warm = 0;
+let sp = 0, sgn = 1, saidTog = false, shownSep = false, ghostStyle = 'A';
+const FOLLOW = 0.3;                                 // 함께 갈 때 그림자가 늦게 따라오는 시간(초)
+
+const pick = (a, b) => { const an = rnd(0, Math.PI * 2), r = rnd(a, b); T.x = H.x + Math.cos(an) * r; T.z = H.z + Math.sin(an) * r; };
+const uni = u => { T.sx = T.sy = T.sz = u; };
+const reset = () => { T.armsUp = 0; T.lean = 0; T.tilt = 0; uni(1); T.glide = false; T.face = 'hero'; T.speed = 0.7; };
+const BEH = {
+  wander() { reset(); pick(2.6, 5); uni(rnd(0.9, 1.15)); T.face = 'move'; T.speed = 0.75; return [10, 20]; },
+  stand()  { reset(); T.x = G.x; T.z = G.z; return [8, 12]; },
+  grow()   { reset(); T.x = G.x; T.z = G.z; uni(1.6); return [10, 14]; },
+  tall()   { reset(); T.x = G.x; T.z = G.z; T.sx = T.sz = 0.55; T.sy = 1.7; return [9, 13]; },
+  wide()   { reset(); T.x = G.x; T.z = G.z; T.sx = T.sz = 1.6; T.sy = 0.7; return [9, 13]; },
+  away()   { reset(); T.x = G.x; T.z = G.z; T.face = 'away'; return [8, 12]; },
+  arms()   { reset(); T.x = G.x; T.z = G.z; T.armsUp = 1; T.tilt = 0.12; return [8, 11]; },
+  glide()  { reset(); pick(3, 5); T.glide = true; T.speed = 0.55; T.face = 'free'; return [9, 13]; },
+  near()   { reset(); const dx = G.x - H.x, dz = G.z - H.z, d = Math.hypot(dx, dz) || 1; T.x = H.x + dx / d * 2.5; T.z = H.z + dz / d * 2.5; T.speed = 0.5; return [10, 14]; },
+};
+const NAMES = Object.keys(BEH);
+function nextBehavior() {
+  let n; do { n = NAMES[Math.floor(Math.random() * NAMES.length)]; } while (n === lastB || (n === 'wander' && lastB === 'glide'));
+  lastB = current = n; const [a, b] = BEH[n](); bt = rnd(a, b);
+  setGhostStyle(n === 'grow' || n === 'wide' ? 'F' : 'B');
+}
+function setGhostStyle(k) { if (k !== ghostStyle) { ghostStyle = k; ghost.setStyle(k, true); } }
+
+/* ---------- 그림자 갱신 ---------- */
+function updateShadow(dt, now) {
+  const k = r => 1 - Math.exp(-r * dt);
+  G.t += dt;
+  const heroMoving = H.speed > 0.4;
+  stillT = heroMoving ? 0 : stillT + dt;
+  moveT = heroMoving ? moveT + dt : 0;
+
+  if (mode === 'together') {                                    // 함께 간다: 몸에 붙어 조금 늦게 따라온다
+    const d = hist.sample(now, FOLLOW);
+    G.x += (d.x - G.x) * k(8); G.z += (d.z - G.z) * k(8);
+    G.yaw = d.yaw; G.phase = d.phase; G.amp = d.amp; G.run = d.run || 0; G.y = d.y || 0; G.cr = d.crouch || 0;
+    G.armsUp += (0 - G.armsUp) * k(2); G.lean += (0 - G.lean) * k(2); G.headTilt += (0 - G.headTilt) * k(2);
+    scl.x += (1 - scl.x) * k(2); scl.y += (1 - scl.y) * k(2); scl.z += (1 - scl.z) * k(2);
+    motion += (0 - motion) * k(3);
+    if (moveT > 5 && !saidTog) { saidTog = true; ui.say('함께 있어도 괜찮다.', 9000); audio.swell(); }
+    if (stillT > 4) {                                           // 가만히 서 있으면 떨어지기 시작한다
+      mode = 'separating'; sp = 0; sgn = Math.random() < 0.5 ? -1 : 1; audio.duck(0.5);
+    }
+  }
+  else if (mode === 'separating') {                             // 몸에서 천천히 걸어 나간다
+    sp += heroMoving ? -dt / 2.5 : dt / 6;
+    G.run = 0;
+    if (sp <= 0) { sp = 0; mode = 'together'; }
+    else {
+      const e = smooth(sp), d = hist.sample(now, FOLLOW), px = G.x, pz = G.z;
+      G.x += (d.x + SIDE.x * sgn * 3.8 * e - G.x) * k(6); G.z += (d.z + SIDE.y * sgn * 3.8 * e - G.z) * k(6);
+      const speed = Math.hypot(G.x - px, G.z - pz) / dt;
+      G.amp += (clamp(speed / 0.8, 0, 1) - G.amp) * k(3);
+      const pp = G.phase; G.phase += speed * dt * 2.7;
+      if (speed > 0.1) G.yaw += wrapAngle(Math.atan2(G.x - px, G.z - pz) - G.yaw) * k(5);
+      if (G.amp > 0.25 && Math.floor(G.phase / Math.PI) !== Math.floor(pp / Math.PI)) audio.step(G.x, G.z, Math.floor(G.phase / Math.PI) % 2, 0.7, 'shadow');
+      motion += (speed * 0.55 - motion) * k(2);
+      if (e > 0.5) setGhostStyle('B');
+      if (sp >= 1) {                                            // 완전히 떨어졌다
+        mode = 'separated'; saidTog = false; lastB = current = 'peel'; reset();
+        T.x = G.x; T.z = G.z; T.speed = 1.1; T.face = 'free'; bt = 4;
+        ui.say('나는 그림자가 아니다.', 8000);
+        if (!shownSep) { shownSep = true; setTimeout(() => ui.hint('다시 걸으면 그림자가 돌아와요', 6000), 9000); }
+      }
+    }
+  }
+  else if (mode === 'separated') {                              // 그림자가 제 삶을 산다
+    G.run = 0;
+    bt -= dt;
+    const dx = T.x - G.x, dz = T.z - G.z, dist = Math.hypot(dx, dz);
+    if (bt <= 0 || (dist < 0.15 && (current === 'wander' || current === 'glide' || current === 'peel'))) nextBehavior();
+    if (Math.hypot(G.x - H.x, G.z - H.z) > 11 && current !== 'near') { lastB = current = 'near'; BEH.near(); bt = 12; }   // 멀어지면 다시 곁으로 돌아온다
+    let speed = 0;
+    if (dist > 0.05) { speed = Math.min(T.speed, dist * 1.2 + 0.05); G.x += dx / dist * speed * dt; G.z += dz / dist * speed * dt; }
+    const nearH = Math.hypot(G.x - H.x, G.z - H.z) < 0.4;
+    let ty = G.yaw;
+    if (T.face === 'move' && dist > 0.3) ty = Math.atan2(dx, dz);
+    else if (T.face === 'hero' && !nearH) ty = Math.atan2(H.x - G.x, H.z - G.z);
+    else if (T.face === 'away' && !nearH) ty = Math.atan2(G.x - H.x, G.z - H.z);
+    const py = G.yaw; G.yaw += wrapAngle(ty - G.yaw) * k(1.1);
+    const ps = scl.x + scl.y + scl.z;
+    G.armsUp += (T.armsUp - G.armsUp) * k(0.5); G.lean += (T.lean - G.lean) * k(0.6); G.headTilt += (T.tilt - G.headTilt) * k(0.6);
+    scl.x += (T.sx - scl.x) * k(0.5); scl.y += (T.sy - scl.y) * k(0.5); scl.z += (T.sz - scl.z) * k(0.5);
+    scl.y = Math.min(scl.y, 1.8);
+    const gait = T.glide ? 0 : clamp(speed / 0.8, 0, 1);
+    G.amp += (gait - G.amp) * k(3);
+    const pp = G.phase; G.phase += speed * dt * 2.7;
+    if (G.amp > 0.25 && Math.floor(G.phase / Math.PI) !== Math.floor(pp / Math.PI)) audio.step(G.x, G.z, Math.floor(G.phase / Math.PI) % 2, 0.7 + 0.5 * scl.y, 'shadow');
+    const tm = speed * 0.55 + Math.abs(scl.x + scl.y + scl.z - ps) / dt * 1.2 + Math.abs(wrapAngle(G.yaw - py)) / dt * 0.25;
+    motion += (tm - motion) * k(2);
+    if (moveT > 1.2) { mode = 'joining'; ui.hideSay(); setGhostStyle('A'); }   // 다시 움직이면 돌아온다
+  }
+  else if (mode === 'joining') {                                // 그림자가 걸어서 돌아온다
+    G.run = 0;
+    const d = hist.sample(now, FOLLOW), dx = d.x - G.x, dz = d.z - G.z, dist = Math.hypot(dx, dz);
+    const speed = Math.min(1.8 + H.speed * 1.5, dist * 1.5 + H.speed);
+    const px = G.x, pz = G.z;
+    if (dist > 0.05) { G.x += dx / dist * speed * dt; G.z += dz / dist * speed * dt; }
+    if (dist > 0.3) G.yaw += wrapAngle(Math.atan2(G.x - px, G.z - pz) - G.yaw) * k(5);
+    G.amp += (clamp(speed / 0.8, 0, 1) - G.amp) * k(3);
+    const pp = G.phase; G.phase += speed * dt * 2.7;
+    if (G.amp > 0.25 && Math.floor(G.phase / Math.PI) !== Math.floor(pp / Math.PI)) audio.step(G.x, G.z, Math.floor(G.phase / Math.PI) % 2, 0.7, 'shadow');
+    G.armsUp += (0 - G.armsUp) * k(1.5); G.lean += (0 - G.lean) * k(1.5); G.headTilt += (0 - G.headTilt) * k(1.5);
+    scl.x += (1 - scl.x) * k(1); scl.y += (1 - scl.y) * k(1); scl.z += (1 - scl.z) * k(1);
+    motion += (speed * 0.4 - motion) * k(2);
+    if (dist < 0.35) { mode = 'together'; saidTog = true; ui.say('함께 있어도 괜찮다.', 9000); audio.swell(); }
+  }
+
+  if (mode !== 'together') { G.y = 0; G.cr = 0; }
+  // 빛: 함께 있을 땐 따뜻하다
+  const warmOn = mode === 'together' && saidTog;
+  glow += ((warmOn ? 1.15 : 1) - glow) * k(0.8);
+  warm += ((warmOn ? 1 : 0) - warm) * k(0.6);
+  audio.tension(0); audio.muffle(0);
+  audio.shadow(G.x, G.z, mode === 'separated' || mode === 'joining' ? motion : 0);
+}
+const mix = (a, b, t) => a + (b - a) * t;
+
+/* ---------- 메인 루프 ---------- */
+let entered = false, enterTime = 0, last = performance.now() / 1000, headYaw = 0;
+const fwd = new THREE.Vector3(), cold = new THREE.Color(1, 1, 1), hot = new THREE.Color(1, 0.93, 0.82);
+ui.onEnter(() => {
+  entered = true; audio.start(); enterTime = performance.now() / 1000;
+  setTimeout(() => ui.cap('03 &nbsp; CHOOSE DISTANCE'), 2200); setTimeout(() => ui.cap(null), 7500);
+  setTimeout(() => ui.hint((ui.isTouch ? '왼쪽 스틱 · 오른쪽 JUMP' : 'W A S D &nbsp;·&nbsp; SPACE 점프 &nbsp;·&nbsp; X 달리기') + ' &nbsp;·&nbsp; 걸어 보세요', 5500), 4500);
+  setTimeout(() => { if (mode === 'together' && !shownSep) ui.hint('이제 멈춰 서 보세요', 6000); }, 22000);
+});
+
+function frame() {
+  const now = performance.now() / 1000, dt = Math.min(0.05, now - last); last = now;
+  const el = entered ? now - enterTime : 0;
+  if (entered) updateHero(dt);
+  const hp = { x: H.x, z: H.z, yaw: H.yaw, phase: H.phase, amp: H.amp, t: H.t, run: H.run, y: J.y, crouch: J.cr };
+  hist.push(now, hp);
+  if (entered && el > 3) updateShadow(dt, now);
+
+  // 몸: 떨어져 있을 땐 시선으로 그림자를 따라간다
+  const gd = Math.hypot(G.x - H.x, G.z - H.z);
+  const want = (mode === 'separated' || mode === 'separating') && gd < 14 ? clamp(wrapAngle(Math.atan2(G.x - H.x, G.z - H.z) - H.yaw), -1.1, 1.1) * 0.85 : 0;
+  headYaw += (want - headYaw) * (1 - Math.exp(-0.9 * dt));
+  hero.apply({ ...hp, headYaw });
+
+  // 그림자 pose
+  const gp = { x: G.x, z: G.z, yaw: G.yaw, phase: G.phase, amp: G.amp, t: G.t, run: G.run, y: G.y || 0, crouch: G.cr || 0, armsUp: G.armsUp, lean: G.lean, headTilt: G.headTilt };
+  ghost.apply(gp, scl);
+
+  world.updateCamera(dt, H.x, H.z, 4); world.updateLight(dt, H.x, H.z, 1.4);
+  world.spot.color.copy(cold).lerp(hot, warm);
+  world.spot.intensity = world.cfg.intensity * glow * (entered ? lightOn(el) : 0);
+  world.camera.getWorldDirection(fwd); audio.listener(world.camera.position, fwd);
+  world.render();
+  requestAnimationFrame(frame);
+}
+frame();
+window.__ome = { J, H, G, scl, world, get mode() { return mode; }, get sp() { return sp; }, set sp(v) { sp = v; }, set mode(v) { mode = v; }, setHero(x, z) { H.x = x; H.z = z; } };
+</script>
+</body>
