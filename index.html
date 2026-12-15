@@ -10,7 +10,7 @@
 <body>
 <script>addEventListener('error',e=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:8px;top:8px;color:#888;font:11px monospace;z-index:99;max-width:90vw';d.textContent='error: '+(e.message||'module')+' '+(e.filename||'').split('/').pop()+':'+(e.lineno||'');document.body.appendChild(d)});</script>
 <script type="module">
-import { createSpaces } from './spaces.js?v=1216w';
+import { createSpaces } from './spaces.js?v=1216x';
 import { THREE, mountUI, createWorld, lightOn, Figure, darkMat, ghostMat, createAudio, PoseHistory, Jumper, wrapAngle } from './engine.js?v=1203b';
 
 /* =========================================================
@@ -229,7 +229,7 @@ function go(m) {
       if (endType === 'together') P.setStyle('A');
       if (endType === 'clinging') { P.setStyle('F'); grip = 1; }
       break; }
-    case 'vanish': E.vt = 0; E.px = P.x; E.pz = P.z; killExtras(); P.reset(); break;
+    case 'vanish': E.vt = 0; E.lunged = false; E.px = P.x; E.pz = P.z; killExtras(); P.reset(); break;
     case 'gone': killExtras(); P.visT = 0; goneOut = 0; goneCount++; break;
     case 'arrive': {                                          // 멀리서 나타나 천천히 다가온다
       const an = rnd(0, Math.PI * 2);
@@ -336,7 +336,7 @@ class Orb {
   touch() {                                                                                      // 닿으면 그림자가 페이드 없이 한순간에 사라진다 (귀신이 뒤를 쫓다 확 없어지듯)
     this.alive = false; this.wait = rnd(25, 45); grip = 0;
     if (P.vis > 0.05 && mode !== 'gone' && mode !== 'ending' && mode !== 'vanish') {
-      go('vanish'); audio.swell();
+      go('vanish'); audio.duck(0.9);
     }
   }
 }
@@ -432,14 +432,24 @@ function update(dt, now) {
         P.turn(H.yaw + Math.PI, 0.5, dt); P.tg.sx = P.tg.sy = P.tg.sz = 1.05;
       }
       break; }
-    case 'vanish': {                                           // 귀신이 덮치듯 달려들다 몸 안으로 빨려 들어가며 사라진다
-      E.vt += dt; const u = Math.min(1, E.vt / 0.55), e = u * u * u;
-      P.x = E.px + (H.x - E.px) * e * 0.92; P.z = E.pz + (H.z - E.pz) * e * 0.92;
-      P.turn(Math.atan2(H.x - P.x, H.z - P.z), 14, dt); P.gait(dt, 0);
-      const sx = 1 - 0.9 * e, sy = 1 + 0.9 * e; P.tg.sx = P.tg.sz = sx; P.tg.sy = sy; P.tg.armsUp = 1; P.scl.set(sx, sy, sx);
-      P.vis = P.visT = u < 0.9 ? 1 : 1 - (u - 0.9) / 0.1;
-      tens = Math.max(tens, 0.5 * u); mfl = Math.max(mfl, 0.3 * u);
-      if (u >= 1) { P.vis = P.visT = 0; go('gone'); audio.duck(0.7); }
+    case 'vanish': {                                           // 멈춰 서서 고개를 꺾고 노려보다가 — 얼굴로 덮쳐 오며 암전, 그리고 없다
+      E.vt += dt; const tA = 0.9, tB = 0.35;
+      if (E.vt < tA) {                                         // 1단계: 따라 하기를 멈추고 정지. 조용해지고, 떨며 조금씩 커진다
+        const u = E.vt / tA;
+        P.x = E.px + Math.sin(E.vt * 55) * 0.035 * u; P.z = E.pz + Math.cos(E.vt * 47) * 0.035 * u;
+        P.turn(Math.atan2(H.x - P.x, H.z - P.z), 20, dt); P.gait(dt, 0);
+        P.tg.sx = P.tg.sz = 1 + 0.2 * u; P.tg.sy = 1 + 0.28 * u; P.tg.tilt = 0.55 * u; P.tg.armsUp = 0;
+        P.vis = P.visT = 1; tens = Math.max(tens, 0.4 * u); mfl = Math.max(mfl, 0.25 * u);
+      } else {                                                 // 2단계: 팔을 쳐들고 거대해지며 달려든다
+        if (!E.lunged) { E.lunged = true; audio.swell(); audio.step(P.x, P.z, 0, 2.6, 'shadow'); }
+        const u = Math.min(1, (E.vt - tA) / tB), e = u * u * u;
+        P.x = E.px + (H.x - E.px) * e * 0.95; P.z = E.pz + (H.z - E.pz) * e * 0.95;
+        P.turn(Math.atan2(H.x - P.x, H.z - P.z), 20, dt); P.gait(dt, 0);
+        P.tg.sx = P.tg.sz = 1.2 + 1.0 * e; P.tg.sy = 1.28 + 1.0 * e; P.tg.tilt = 0.55 * (1 - u); P.tg.armsUp = 1;
+        P.scl.set(P.tg.sx, P.tg.sy, P.tg.sz); P.vis = P.visT = 1;
+        tens = Math.max(tens, 0.4 + 0.6 * u); mfl = Math.max(mfl, 0.25 + 0.6 * u); dk = Math.max(dk, 0.6 * e);
+        if (u >= 1) { P.vis = P.visT = 0; flickT = 0.45; go('gone'); audio.duck(0.95); }
+      }
       break; }
     case 'gone': {                                             // 그림자가 사라지고 캐릭터만 남는다
       P.visT = 0; P.gait(dt, 0);
