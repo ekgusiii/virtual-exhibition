@@ -644,38 +644,10 @@ export function createSpaces(THREE, scene, world, Figure, audio) {
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true })); giants.meshes.push(m); m.position.set(x, 0, z); m.rotation.y = r(0, Math.PI * 2);
       giants.group.add(m); spots.push({ x, z, h }); n++;
     }
-    // 안개 — 형체의 밑동과 허리를 가로질러 윤곽을 끊는다 (전부 보이지 않게)
-    const mc = document.createElement('canvas'); mc.width = mc.height = 128; const mg = mc.getContext('2d'), gr = mg.createRadialGradient(64, 64, 0, 64, 64, 64);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.4)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); mg.fillStyle = gr; mg.fillRect(0, 0, 128, 128);
-    const mtex = new THREE.CanvasTexture(mc);
-    for (const q of spots) for (let k = 0; k < 7; k++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mtex, color: 0x8e9696, transparent: true, opacity: r(0.22, 0.42), depthWrite: false })), w = r(38, 72), an = r(0, Math.PI * 2), rr = r(4, 12);
-      sp.scale.set(w, w * r(0.3, 0.55), 1);
-      const x0 = q.x + Math.cos(an) * rr; sp.position.set(x0, k < 3 ? r(0.5, 4) : r(0.1, 0.75) * q.h, q.z + Math.sin(an) * rr);
-      giants.group.add(sp); giants.mists.push({ sp, x0, ph: r(0, 6) });
-    }
-    // 위에서 내려오는 빛줄기 — 어둠 속에서 일부만 비춘다
-    const sk = document.createElement('canvas'); sk.width = 64; sk.height = 256; const sg = sk.getContext('2d'), lg = sg.createLinearGradient(0, 0, 64, 0);
-    lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,1)'); lg.addColorStop(1, 'rgba(255,255,255,0)'); sg.fillStyle = lg; sg.fillRect(0, 0, 64, 256);
-    sg.globalCompositeOperation = 'destination-in'; const vg = sg.createLinearGradient(0, 0, 0, 256); vg.addColorStop(0, 'rgba(0,0,0,1)'); vg.addColorStop(1, 'rgba(0,0,0,0)'); sg.fillStyle = vg; sg.fillRect(0, 0, 64, 256);
-    const stex = new THREE.CanvasTexture(sk);
-    for (let k = 0; k < 8; k++) {
-      const q = spots[k % spots.length], grp = new THREE.Group(), ph = r(0, 6);
-      for (const ry of [0, Math.PI / 2]) { const mat = new THREE.MeshBasicMaterial({ map: stex, color: 0xd5dcdc, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), pl = new THREE.Mesh(new THREE.PlaneGeometry(r(7, 14), 72), mat); pl.rotation.y = ry; grp.add(pl); giants.shafts.push({ mat, ph }); }
-      grp.position.set(q.x + r(-14, 14), 30, q.z + r(-14, 14)); grp.rotation.z = r(-0.2, 0.2); giants.group.add(grp);
-    }
-    // 빛 속에 떠다니는 먼지
-    const N = 320, pp = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { pp[i * 3] = r(-50, 50); pp[i * 3 + 1] = r(0.4, 16); pp[i * 3 + 2] = r(-50, 50); }
-    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
-    giants.motes = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xc4cccc, size: 0.16, transparent: true, opacity: 0.5, depthWrite: false })); giants.group.add(giants.motes);
   }
   giants.update = function (dt, st) {
     this.t += dt; this.group.rotation.y += dt * 0.005;                                     // 눈치채기 어려울 만큼 천천히, 서 있던 자리가 어긋난다
-    for (const m of this.meshes) { m.getWorldPosition(gv); m.material.color.setScalar(0.04 + 0.8 * (1 - sm3(22, 58, Math.hypot(gv.x - st.H.x, gv.z - st.H.z)))); }   // 멀수록 안개에 녹는다
-    for (const q of this.mists) q.sp.position.x = q.x0 + Math.sin(this.t * 0.07 + q.ph) * 3;
-    for (const q of this.shafts) q.mat.opacity = 0.11 + 0.07 * Math.sin(this.t * 0.25 + q.ph);
-    if (this.motes) this.motes.position.y = Math.sin(this.t * 0.1) * 0.8;
+    for (const m of this.meshes) { m.getWorldPosition(gv); m.material.color.setScalar(1 - sm3(8, 26, Math.hypot(gv.x - st.H.x, gv.z - st.H.z))); }   // 주변은 온통 검정 — 가까이 가야만 어둠 속에서 드러난다
   };
 
   /* ---------- 공간 전환 (보이기 · 안개 · 환경광) ---------- */
