@@ -10,7 +10,7 @@
 <body>
 <script>addEventListener('error',e=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:8px;top:8px;color:#888;font:11px monospace;z-index:99;max-width:90vw';d.textContent='error: '+(e.message||'module')+' '+(e.filename||'').split('/').pop()+':'+(e.lineno||'');document.body.appendChild(d)});</script>
 <script type="module">
-import { createSpaces } from './spaces.js?v=1216z';
+import { createSpaces } from './spaces.js?v=1216aa';
 import { THREE, mountUI, createWorld, lightOn, Figure, darkMat, ghostMat, createAudio, PoseHistory, Jumper, wrapAngle } from './engine.js?v=1203b';
 
 /* =========================================================
@@ -146,6 +146,7 @@ X.forEach(s => { s.sgain = 0.45; });
 let time = 0, strange = 0, stillT = 0, moveT = 0, stillTotal = 0, say60 = false;
 let guideDone = 0, mode = 'void', mt = 0, nextAt = 16, nextApproachAt = 62, nextSplitAt = 40, settled = 0;
 let lastVk = -1;
+let slipK = -1, slipT = 0, slipDur = 0, lastSlip = -1; const SL = {};   // 일치하던 그림자가 갑자기 어긋나는 순간들
 let merged = false, mergeT = 0, splitAt = 0;                 // 그림자와 완전히 겹쳐 '그냥 그림자'가 된 상태
 let grip = 0.55, turnRate = 0, sharp = 0, lastYaw = Math.PI, detSgn = 1, signSet = false, accept = 0, approachClose = 0, cover = 0, clingT = 0, flickT = 0;
 let inZone = false, zoneT = 0, goneOut = 0, hStyle = 'A', hStyleT = 0, runT = 0;
@@ -195,7 +196,7 @@ function runBeh(dt) {                                         // 그림자가 �
 
 /* ---------- 모드 전환 ---------- */
 function go(m) {
-  if (m !== 'follow') merged = false;
+  if (m !== 'follow') { merged = false; slipK = -1; }
   mode = m; mt = 0; E.sub = 0; E.sgn = Math.random() < 0.5 ? -1 : 1;
   switch (m) {
     case 'own':
@@ -237,7 +238,7 @@ function go(m) {
       const an = rnd(0, Math.PI * 2);
       P.place(H.x + Math.cos(an) * 7.2, H.z + Math.sin(an) * 7.2); P.reset(); P.face = 'move'; P.setStyle('B'); P.uni(1.3); P.scl.set(1.3, 1.3, 1.3);
       P.vis = 0; P.visT = 1; P.yaw = Math.atan2(H.x - P.x, H.z - P.z); P.amp = 0; break; }
-    case 'follow': P.setStyle('A'); signSet = false; break;
+    case 'follow': P.setStyle('A'); signSet = false; merged = Math.random() < 0.7; mergeT = 0; splitAt = rnd(5, 11); slipK = -1; break;
     case 'rejoin': P.setStyle('A'); P.face = 'move'; P.visT = 1; break;
     case 'approach': {
       killExtras(); P.reset(); P.setStyle('B'); P.face = 'move'; E.dwell = 0; accept = 0;
@@ -415,7 +416,7 @@ function update(dt, now) {
       tens = 0.12 + pr * 0.4; mfl = pr * 0.3; dk = pr * 0.12;
       if (d < 0.4) {                                           // 겹치는 순간
         flickT = 0.5; audio.swell(); audio.step(H.x, H.z, 0, 2.2, 'shadow'); grip = 0.6; sinceContact = 0; go('follow'); nextAt = time + rnd(7, 11);
-        if (Math.random() < 2 / 3) { merged = true; mergeT = 0; splitAt = rnd(14, 24); }     // 3번 중 2번은 완전히 그냥 그림자가 된다
+        merged = true; mergeT = 0; splitAt = rnd(6, 9);     // 맞물리면 우선 완전히 그냥 그림자가 된다
       }
       break; }
     case 'ending': {                                           // 열린 결말: 끝났다는 표시 없이 그대로 머문다
@@ -489,12 +490,49 @@ function update(dt, now) {
       if (goneOut > 4) go('arrive');
       break; }
     case 'follow': {                                           // 그림자는 나를 따라온다
-      if (merged) {                                            // 몸에 딱 붙은 진짜 그림자 — 그러다 어느 순간 갈라지며 방향감각이 흔들린다
+      if (slipK >= 0) {                                        // 어긋남: 몸은 그대로인데 그림자만 방향을 잃는다
+        slipT += dt; const t = slipT, dir = SL.dir;
+        P.visT = 1; P.setStyle('B'); grip = 0.85;
+        if (slipK === 0) {                                     // 맴돌기
+          P.x += (SL.x - P.x) * kk(5, dt); P.z += (SL.z - P.z) * kk(5, dt);
+          P.yaw += dir * dt * (1.6 + 2.6 * Math.min(1, t / 1.2)); P.gait(dt, 0.8);
+        } else if (slipK === 1) {                              // 갈팡질팡
+          SL.ht -= dt; if (SL.ht <= 0) { SL.h += (Math.random() < 0.5 ? -1 : 1) * rnd(1.4, 3.0); SL.ht = rnd(0.7, 1.2); SL.pause = 0.25; }
+          SL.pause = Math.max(0, SL.pause - dt); const sp = SL.pause > 0 ? 0 : 1.6;
+          P.x += Math.sin(SL.h) * sp * dt; P.z += Math.cos(SL.h) * sp * dt; P.turn(SL.h, 9, dt); P.gait(dt, sp);
+        } else if (slipK === 2) {                              // 몸과 진행 방향이 어긋남: 정면은 그대로, 발은 옆으로 미끄러진다
+          const dx = H.x - P.x, dz = H.z - P.z, dd = Math.hypot(dx, dz) || 1, px = -dz / dd, pz = dx / dd;
+          P.x += (px * dir * 1.7 - dx / dd * 0.4) * dt; P.z += (pz * dir * 1.7 - dz / dd * 0.4) * dt; P.turn(Math.atan2(dx, dz), 6, dt); P.gait(dt, 1.5);
+        } else if (slipK === 3) {                              // 두리번
+          P.x += (SL.x - P.x) * kk(5, dt); P.z += (SL.z - P.z) * kk(5, dt); P.gait(dt, 0);
+          P.yaw = SL.y0 + Math.sin(t * 2.3) * 1.25 + Math.sin(t * 0.9 + 1) * 0.8;
+          P.tg.tilt = 0.28 * Math.sin(t * 3.1); P.tg.lean = 0.15 * Math.sin(t * 2.1); P.tg.armsUp = 0.3;
+        } else if (slipK === 4) {                              // 따라 하는 방향이 서서히 돌아간다
+          const phi = dir * Math.min(1, t / 1.5) * 2.4, c = Math.cos(phi), sn = Math.sin(phi), vx = H.vx * c - H.vz * sn, vz = H.vx * sn + H.vz * c;
+          P.x += vx * dt; P.z += vz * dt; P.gait(dt, H.speed); if (H.speed > 0.3) P.turn(Math.atan2(vx, vz), 8, dt); else P.yaw += dt * 0.9 * dir;
+        } else {                                               // 지나쳐 감
+          const sp = t < 2.0 ? 3.2 : 0; P.x += SL.ax * sp * dt; P.z += SL.az * sp * dt; P.turn(Math.atan2(SL.ax, SL.az), 10, dt); P.gait(dt, sp);
+          if (t >= 2.0) P.yaw += dir * dt * 2.2;
+        }
+        tens = Math.max(tens, 0.3); mfl = Math.max(mfl, 0.15);
+        if (slipT > slipDur) { slipK = -1; P.reset(); P.y = 0; P.cr = 0; merged = true; mergeT = 0; splitAt = rnd(5, 11); }   // 다시 딱 일치한다
+        break;
+      }
+      if (merged) {                                            // 몸에 딱 붙은 진짜 그림자 — 그러다 어느 순간 어긋난다
         grip = 0.85; mergeT += dt;
         const nearArt = space === 'void' && spaces.giants.meshes.some(m => Math.hypot(m.position.x - H.x, m.position.z - H.z) < 15);
-        if (mergeT > 5 && (mergeT > splitAt || (nearArt && mergeT > 8))) {
-          merged = false; grip = 0; bendKick = (Math.random() < 0.5 ? -1 : 1) * rnd(0.9, 1.3); signSet = false; P.yaw += Math.PI;
-          audio.swell(); audio.step(P.x, P.z, 0, 2.2, 'shadow'); nextAt = time + rnd(8, 12);
+        if (mergeT > 3.5 && (mergeT > splitAt || (nearArt && mergeT > 5))) {
+          if (space === 'void' && Math.random() < 0.8) {         // 어긋남 시작: 6가지 중 직전과 다른 하나
+            const pool = [0, 1, 2, 3, 4, 5].filter(k => k !== lastSlip); slipK = lastSlip = pool[Math.floor(Math.random() * pool.length)]; slipT = 0; merged = false;
+            slipDur = [3.0, 4.2, 3.2, 3.4, 4.6, 3.0][slipK]; SL.dir = Math.random() < 0.5 ? -1 : 1; SL.x = P.x; SL.z = P.z; SL.y0 = P.yaw; SL.h = P.yaw; SL.ht = 0.6; SL.pause = 0;
+            const dx = H.x - P.x, dz = H.z - P.z, dd = Math.hypot(dx, dz) || 1; SL.ax = dx / dd; SL.az = dz / dd;
+            P.reset(); if (slipK <= 3 && slipK !== 4) P.yaw += SL.dir * rnd(1.0, 2.2);
+            if (Math.random() < 0.55) bendKick = SL.dir * rnd(0.7, 1.1);
+            audio.step(P.x, P.z, 0, 2.0, 'shadow'); flickT = Math.max(flickT, 0.18);
+          } else {                                               // 완전히 떨어져 나간다
+            merged = false; grip = 0; bendKick = (Math.random() < 0.5 ? -1 : 1) * rnd(0.9, 1.3); signSet = false; P.yaw += Math.PI;
+            audio.swell(); audio.step(P.x, P.z, 0, 2.2, 'shadow'); nextAt = time + rnd(8, 12);
+          }
         }
       }
       const inst = 1 - grip;
@@ -799,7 +837,7 @@ function frame() {
 }
 frame();
 window.__ome = {
-  go, H, P, X, J, world, zones, orbs, get vk() { return lastVk; }, get merged() { return merged; }, get mergeT() { return mergeT; }, set mergeT(v) { mergeT = v; }, get bendKick() { return bendKick; }, get mode() { return mode; }, get grip() { return grip; }, set grip(v) { grip = v; }, get accept() { return accept; }, get hStyle() { return hStyle; }, get endType() { return endType; }, setStats(o) { if ('settled' in o) settled = o.settled; if ('run' in o) runTotal = o.run; if ('still' in o) stillTotal = o.still; if ('gone' in o) goneCount = o.gone; }, get sinceContact() { return sinceContact; }, get strange() { return strange; }, get time() { return time; }, get extras() { return extrasOn; },
+  go, H, P, X, J, world, zones, orbs, get slipK() { return slipK; }, get vk() { return lastVk; }, get merged() { return merged; }, get mergeT() { return mergeT; }, set mergeT(v) { mergeT = v; }, get bendKick() { return bendKick; }, get mode() { return mode; }, get grip() { return grip; }, set grip(v) { grip = v; }, get accept() { return accept; }, get hStyle() { return hStyle; }, get endType() { return endType; }, setStats(o) { if ('settled' in o) settled = o.settled; if ('run' in o) runTotal = o.run; if ('still' in o) stillTotal = o.still; if ('gone' in o) goneCount = o.gone; }, get sinceContact() { return sinceContact; }, get strange() { return strange; }, get time() { return time; }, get extras() { return extrasOn; },
   get space() { return space; }, goto(id) { startTrans(id); }, spaces, skip(sec) { time += sec; strange = Math.min(1, strange + sec / 200); }, set strange(v) { strange = v; }, set nextAt(v) { nextAt = v; }, set nextApproachAt(v) { nextApproachAt = v; },
   force(m) { go(m); }, startExtras, setHero(x, z) { H.x = x; H.z = z; }, say: m => ui.say(m, 4000),
 };
