@@ -194,7 +194,7 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
   const renderLists = () => {
     listW.innerHTML = byNo.map(w => `<li class="${seenW.has(w.i) ? 'seen' : ''}"><em>${pad(w.no)}</em><span>${WORKS[w.i].title}</span><u>${seenW.has(w.i) ? '●' : '○'}</u></li>`).join('');
     listR.innerHTML = ROOM_ORDER.map(id => `<li class="${seenR.has(id) ? 'seen' : ''}"><em>—</em><span>${ROOMS[id].title}</span><u>${seenR.has(id) ? '●' : '○'}</u></li>`).join('');
-    prog.textContent = `본 작품 ${seenW.size} · 지나온 공간 ${seenR.size}`;
+    prog.textContent = `아직 못 본 작품 ${N - seenW.size} · 지나온 공간 ${seenR.size}`;
   };
   renderLists();
 
