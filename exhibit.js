@@ -282,7 +282,7 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
       if (cur !== nearIdx) { nearIdx = cur; nearT = 0; }
       if (inVoid && nearIdx >= 0) {
         const w = info[nearIdx]; showLabel('w:' + w.i, pad(w.no), WORKS[w.i]); nearT += dt;
-        if (nearT > 2.5 && !seenW.has(w.i)) { seenW.add(w.i); renderLists(); }
+        if (nearT > 1 && !seenW.has(w.i)) { seenW.add(w.i); renderLists(); }
       } else showLabel(null);
     }
     // 숫자 표시와 다음 지점
