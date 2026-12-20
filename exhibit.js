@@ -124,7 +124,7 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
       <h1>${EXHIBITION.title}</h1>
       <div class="en">${EXHIBITION.en}</div>
       <div class="q">${EXHIBITION.question}</div>
-      <div class="d">리움미술관에서 방향 감각을 잃었던 날,<br>작품보다 그때의 낯선 감각이 오래 남았습니다.<br>이 전시는 그 감각을 다시 만들어 본 것입니다.</div>
+      <div class="d">작품보다 방향감 상실이라는 낯선 감각이<br>오래 남았습니다.<br>이 전시는 그 감각을 다시 만들어 본 것입니다.</div>
       <div class="g">${WORKS.length}점의 조형물과 ${ROOM_ORDER.length}개의 공간 · 순서 없이 자유롭게 둘러보세요<br>가까이 가면 설명이 나타나고, 닿으면 다른 공간으로 들어갑니다</div>
       <div class="k">${ui.isTouch ? '왼쪽 스틱 · JUMP · RUN' : 'W A S D 이동 · SPACE 점프 · X 달리기'} · 드래그 시점</div>
     </div><div class="h">헤드폰을 착용하고, 화면을 클릭하세요</div>`;
