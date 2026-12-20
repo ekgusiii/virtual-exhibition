@@ -87,11 +87,13 @@ const CSS = `
   #exGuide ul li.seen { color: #dcdcdc; } #exGuide ul li.seen u { color: #cfcfcf; }
   #exRec { inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; background: rgba(0,0,0,.9); }
   #exRec .box { position: relative; width: min(460px, 100%); max-height: 100%; overflow-y: auto; padding: 8px 4px; }
-  #exRec .q { margin: 20px 0 0; font-size: 14px; line-height: 2; letter-spacing: .1em; color: #dcdcdc; word-break: keep-all; }
+  #exRec .q { margin: 0; font-size: 14px; line-height: 2; letter-spacing: .1em; color: #dcdcdc; word-break: keep-all; }
   #exRec .sub { margin: 8px 0 0; font-size: 11.5px; line-height: 1.9; letter-spacing: .05em; color: #7d7d7d; word-break: keep-all; }
   #exRec label { display: block; margin-top: 20px; font-size: 10px; letter-spacing: .4em; color: #858585; }
   #exRec input, #exRec textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px 0; background: none; border: 0; border-bottom: 1px solid rgba(255,255,255,.22); border-radius: 0; color: #eee; font: inherit; font-size: 14px; letter-spacing: .05em; outline: none; -webkit-user-select: text; user-select: text; }
-  #exRec textarea { resize: none; height: 56px; line-height: 1.7; }
+  #exRec textarea { resize: none; height: 92px; line-height: 1.8; margin-top: 22px; font-size: 15px; }
+  #exRec .chips { display: flex; gap: 14px; align-items: center; margin-top: 14px; font-size: 11px; letter-spacing: .15em; color: #5f5f5f; } #exRec .chips .ex-btn { color: #9a9a9a; border: 1px solid rgba(255,255,255,.2); border-radius: 14px; padding: 4px 12px; } #exRec .chips .ex-btn:hover { color: #fff; border-color: rgba(255,255,255,.5); }
+  #exRec .row .sm { font-size: 10px; letter-spacing: .2em; color: #666; margin-left: auto; }
   #exRec input:focus, #exRec textarea:focus { border-bottom-color: rgba(255,255,255,.6); }
   #exRec ::placeholder { color: #4d4d4d; }
   #exRec .row { display: flex; gap: 22px; align-items: center; margin-top: 30px; font-size: 11.5px; letter-spacing: .3em; }
@@ -196,48 +198,43 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
   };
   renderLists();
 
-  /* ---------- 4. 관객의 감각 기록 ---------- */
+  /* ---------- 4. 관객의 감각 기록 — 한 칸, 한 줄이면 충분하게 ---------- */
   const rec = document.createElement('div'); rec.id = 'exRec'; rec.className = 'exPanel';
-  rec.innerHTML = `<div class="box"><button class="ex-btn x" aria-label="닫기">×</button><h2>감각 기록</h2>
+  rec.innerHTML = `<div class="box"><button class="ex-btn x" aria-label="닫기">×</button>
     <div class="form">
-      <div class="q">기억에 남는 전시를 떠올려 보세요.<br>그 전시는 어떤 감각으로 남아 있나요?</div>
-      <div class="sub">정답은 없습니다. 떠오르는 것만 적어도 됩니다.</div>
-      <label>전시</label><input data-k="show" maxlength="60" placeholder="어떤 전시였나요 (선택)">
-      <label>색</label><input data-k="color" maxlength="60" placeholder="예: 바랜 푸른색">
-      <label>소리</label><input data-k="sound" maxlength="60" placeholder="예: 멀리서 울리던 낮은 소리">
-      <label>분위기</label><input data-k="mood" maxlength="60" placeholder="예: 조용한데 불안한">
-      <label>공간의 느낌</label><textarea data-k="space" maxlength="200" placeholder="예: 천장이 낮고 길이 어디로 이어지는지 알 수 없었다"></textarea>
+      <div class="q">기억에 남는 전시는<br>어떤 감각으로 남아 있나요?</div>
+      <textarea data-k="text" maxlength="300" placeholder="떠오르는 대로 한두 줄만 적어도 돼요"></textarea>
+      <div class="chips"><span>막히면</span><button class="ex-btn" data-c="색">색</button><button class="ex-btn" data-c="소리">소리</button><button class="ex-btn" data-c="분위기">분위기</button><button class="ex-btn" data-c="공간">공간</button></div>
       <div class="row"><button class="ex-btn go" id="exSend">남기기</button><button class="ex-btn" id="exCancel">닫기</button></div>
     </div>
-    <div class="done"><div class="q">남겨졌습니다.</div><div class="sub">이 기록은 다음 전시의 재료가 될 수 있습니다.</div>
-      <div class="mine" id="exMine"></div>
-      <div class="row"><button class="ex-btn" id="exAgain">하나 더 남기기</button><button class="ex-btn" id="exSave">내려받기</button><button class="ex-btn" id="exClose2">닫기</button></div></div></div>`;
+    <div class="done"><div class="q">남겨졌습니다.</div><div class="sub">다음 전시의 재료가 될 수 있어요.</div>
+      <div class="row"><button class="ex-btn" id="exAgain">하나 더</button><button class="ex-btn" id="exClose2">닫기</button><button class="ex-btn sm" id="exSave">내려받기</button></div></div></div>`;
   document.body.appendChild(rec);
-  const KEY = 'exhibit.records.v1';
+  const KEY = 'exhibit.records.v1', ta = rec.querySelector('textarea');
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } };
   const store = a => { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (e) { /* 저장 불가 환경 */ } };
-  const FIELDS = [['show', '전시'], ['color', '색'], ['sound', '소리'], ['mood', '분위기'], ['space', '공간']];
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const renderMine = () => {
-    const a = load().slice(-5).reverse();
-    rec.querySelector('#exMine').innerHTML = a.map(r => `<div>${FIELDS.filter(([k]) => r[k]).map(([k, n]) => `<b>${n}</b>${esc(r[k])}`).join('<br>')}</div>`).join('');
-  };
-  let modal = false;
-  const openRec = () => { if (modal) return; modal = true; hud.querySelector('#exBr').classList.remove('pulse'); guide.classList.remove('on'); rec.classList.remove('sent'); rec.classList.add('on'); setTimeout(() => { const f = rec.querySelector('[data-k=color]'); if (f) f.focus(); }, 300); };
-  const closeRec = () => { modal = false; rec.classList.remove('on'); document.activeElement && document.activeElement.blur && document.activeElement.blur(); };
-  rec.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') closeRec(); });          // 글을 쓰는 동안 몸이 움직이지 않도록
-  rec.addEventListener('keyup', e => e.stopPropagation());
-  rec.querySelector('.x').onclick = rec.querySelector('#exCancel').onclick = rec.querySelector('#exClose2').onclick = closeRec;
-  rec.querySelector('#exAgain').onclick = () => { rec.querySelectorAll('input,textarea').forEach(f => { f.value = ''; }); rec.classList.remove('sent'); };
-  rec.querySelector('#exSend').onclick = () => {
-    const r = { t: new Date().toISOString(), seenWorks: [...seenW].map(i => WORKS[i].title), seenRooms: [...seenR] };
-    let any = false; rec.querySelectorAll('[data-k]').forEach(f => { r[f.dataset.k] = f.value.trim(); if (f.dataset.k !== 'show' && r[f.dataset.k]) any = true; });
-    if (!any) { const f = rec.querySelector('[data-k=color]'); f.focus(); return; }
+  let modal = false, closeT = 0;
+  const openRec = () => { if (modal) return; modal = true; hud.querySelector('#exBr').classList.remove('pulse'); guide.classList.remove('on'); rec.classList.remove('sent'); rec.classList.add('on'); setTimeout(() => ta.focus(), 300); };
+  const closeRec = () => { modal = false; clearTimeout(closeT); rec.classList.remove('on'); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); };
+  const send = () => {
+    const text = ta.value.trim(); if (!text) { ta.focus(); return; }
+    const r = { t: new Date().toISOString(), text, seenWorks: [...seenW].map(i => WORKS[i].title), seenRooms: [...seenR] };
     const all = load(); all.push(r); store(all);
     if (RECORD_ENDPOINT) { try { fetch(RECORD_ENDPOINT, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(r) }); } catch (e) { /* 전송 실패해도 기기에는 남는다 */ } }
-    renderMine(); rec.classList.add('sent'); rec.querySelectorAll('input,textarea').forEach(f => { f.value = ''; });
+    ta.value = ''; rec.classList.add('sent'); clearTimeout(closeT); closeT = setTimeout(() => { if (rec.classList.contains('sent')) closeRec(); }, 2600);   // 잠시 뒤 저절로 닫힌다
   };
+  rec.addEventListener('keydown', e => {
+    e.stopPropagation();                                                                                            // 글을 쓰는 동안 몸이 움직이지 않도록
+    if (e.key === 'Escape') closeRec();
+    else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target === ta) { e.preventDefault(); send(); }   // Enter로 남기기, Shift+Enter는 줄바꿈
+  });
+  rec.addEventListener('keyup', e => e.stopPropagation());
+  rec.querySelectorAll('[data-c]').forEach(b => { b.onclick = () => { ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n' : '') + b.dataset.c + ' — '; ta.focus(); }; });
+  rec.querySelector('.x').onclick = rec.querySelector('#exCancel').onclick = rec.querySelector('#exClose2').onclick = closeRec;
+  rec.querySelector('#exAgain').onclick = () => { clearTimeout(closeT); rec.classList.remove('sent'); ta.focus(); };
+  rec.querySelector('#exSend').onclick = send;
   rec.querySelector('#exSave').onclick = () => {
+    clearTimeout(closeT);
     const blob = new Blob([JSON.stringify(load(), null, 2)], { type: 'application/json' }), a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = 'sense-records.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
