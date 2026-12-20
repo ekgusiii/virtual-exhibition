@@ -190,7 +190,7 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
   const renderLists = () => {
     listW.innerHTML = byNo.map(w => `<li class="${seenW.has(w.i) ? 'seen' : ''}"><em>${pad(w.no)}</em><span>${WORKS[w.i].title}</span><u>${seenW.has(w.i) ? '●' : '○'}</u></li>`).join('');
     listR.innerHTML = ROOM_ORDER.map(id => `<li class="${seenR.has(id) ? 'seen' : ''}"><em>—</em><span>${ROOMS[id].title}</span><u>${seenR.has(id) ? '●' : '○'}</u></li>`).join('');
-    prog.textContent = `조형물 ${seenW.size}/${N} · 공간 ${seenR.size}/${ROOM_ORDER.length}`;
+    prog.textContent = `본 작품 ${seenW.size} · 지나온 공간 ${seenR.size}`;
   };
   renderLists();
 
@@ -312,7 +312,7 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
     }
     arrow.classList.toggle('on', arrowOn);
     // 기록을 권하는 순간 — 한 번만, 조용히
-    if (!prompted && !modal && space === 'void' && !busy && (seenW.size >= 6 || since > 300)) { prompted = true; say('남아 있는 감각이 있다면 &nbsp;·&nbsp; R 을 눌러 기록해 보세요'); }
+    if (!prompted && !modal && space === 'void' && !busy && (seenW.size >= 3 || seenR.size >= 2 || since > 180)) { prompted = true; say('남아 있는 감각이 있다면 &nbsp;·&nbsp; R 을 눌러 기록해 보세요'); }
     if (!doneNote && seenW.size === N && N > 0 && !modal && space === 'void' && !busy) { doneNote = true; say(`${N}점을 모두 둘러보셨습니다 &nbsp;·&nbsp; R 을 눌러 남은 감각을 기록해 보세요`, 9000); }
   }
 
