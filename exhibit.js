@@ -135,7 +135,9 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
   const info = meshes.slice(0, N).map((m, i) => {
     const bb = m.geometry.boundingBox || (m.geometry.computeBoundingBox(), m.geometry.boundingBox);
     const rad = Math.hypot((bb.max.x - bb.min.x) / 2, (bb.max.z - bb.min.z) / 2), h = bb.max.y - bb.min.y;
-    return { i, m, rad, top: Math.min(h * 0.55, 10), no: 0 };
+    const pts = [], g = new Set();                                     // 바닥에 닿은 실제 윤곽 — 큰 조형물의 바운딩 반경에 속지 않도록
+    (m.userData.foot || []).forEach(k => { const [ix, iz] = k.split(',').map(Number), x = (ix + 0.5) * 0.3, z = (iz + 0.5) * 0.3, q = Math.floor(x / 1.2) + ',' + Math.floor(z / 1.2); if (!g.has(q)) { g.add(q); pts.push(x, z); } });
+    return { i, m, rad, pts, top: Math.min(h * 0.55, 10), no: 0 };
   });
   { // 가까운 곳부터 이어지는 길 — 원점에서 출발해 가장 가까운 작품을 차례로 잇는다. 번호가 곧 추천 동선
     const left = new Set(info), wp = new THREE.Vector3(); let cx = 0, cz = 0, k = 1;
@@ -267,9 +269,17 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
     const inVoid = space === 'void' && !busy;
     if (space === 'void') {
       let best = -1, bd = 1e9;
-      for (let k = 0; k < N; k++) { const w = info[k]; w.m.getWorldPosition(wp); const d = Math.hypot(H.x - wp.x, H.z - wp.z) - w.rad; w.d = d; if (d < bd) { bd = d; best = k; } }
-      const lim = nearIdx >= 0 ? 15 : 11;                       // 한 번 열리면 조금 더 멀어져도 유지 (경계에서 깜빡이지 않도록)
-      const cur = bd < lim ? (nearIdx >= 0 && info[nearIdx].d < lim ? (info[best].d + 2 < info[nearIdx].d ? best : nearIdx) : best) : -1;
+      for (let k = 0; k < N; k++) {
+        const w = info[k]; w.m.getWorldPosition(wp); pv.set(H.x, 0, H.z); w.m.worldToLocal(pv);
+        let d;
+        if (w.pts.length) { let m2 = 1e12; for (let q = 0; q < w.pts.length; q += 2) { const dx = pv.x - w.pts[q], dz = pv.z - w.pts[q + 1], e = dx * dx + dz * dz; if (e < m2) m2 = e; } d = Math.sqrt(m2); }
+        else d = Math.hypot(H.x - wp.x, H.z - wp.z) - w.rad;
+        w.d = d; if (d < bd) { bd = d; best = k; }
+      }
+      const SHOW = 9, KEEP = 12;                                // 작품에서 9 안으로 들어오면 열리고, 12 밖으로 나가야 닫힌다
+      let cur = -1;
+      if (nearIdx >= 0 && info[nearIdx].d < KEEP) cur = (best !== nearIdx && info[best].d + 1.5 < info[nearIdx].d && bd < SHOW) ? best : nearIdx;
+      else if (bd < SHOW) cur = best;
       if (cur !== nearIdx) { nearIdx = cur; nearT = 0; }
       if (inVoid && nearIdx >= 0) {
         const w = info[nearIdx]; showLabel('w:' + w.i, pad(w.no), WORKS[w.i]); nearT += dt;
