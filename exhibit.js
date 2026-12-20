@@ -202,8 +202,8 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
   const rec = document.createElement('div'); rec.id = 'exRec'; rec.className = 'exPanel';
   rec.innerHTML = `<div class="box"><button class="ex-btn x" aria-label="닫기">×</button>
     <div class="form">
-      <div class="q">기억에 남는 전시는<br>어떤 감각으로 남아 있나요?</div>
-      <textarea data-k="text" maxlength="300" placeholder="떠오르는 대로 한두 줄만 적어도 돼요"></textarea>
+      <div class="q">지금 느껴지는 감각은<br>무엇인가요?</div>
+      <textarea data-k="text" maxlength="300" placeholder="지금 느끼는 걸 그대로, 한두 줄만 적어도 돼요"></textarea>
       <div class="chips"><span>막히면</span><button class="ex-btn" data-c="색">색</button><button class="ex-btn" data-c="소리">소리</button><button class="ex-btn" data-c="분위기">분위기</button><button class="ex-btn" data-c="공간">공간</button></div>
       <div class="row"><button class="ex-btn go" id="exSend">남기기</button><button class="ex-btn" id="exCancel">닫기</button></div>
     </div>
@@ -311,8 +311,8 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
     }
     arrow.classList.toggle('on', arrowOn);
     // 기록을 권하는 순간 — 한 번만, 조용히
-    if (!prompted && !modal && space === 'void' && !busy && (seenW.size >= 3 || seenR.size >= 2 || since > 180)) { prompted = true; hud.querySelector('#exBr').classList.add('pulse'); say('남아 있는 감각이 있다면 &nbsp;·&nbsp; R 을 눌러 기록해 보세요', 16000); }
-    if (!doneNote && seenW.size === N && N > 0 && !modal && space === 'void' && !busy) { doneNote = true; say(`${N}점을 모두 둘러보셨습니다 &nbsp;·&nbsp; R 을 눌러 남은 감각을 기록해 보세요`, 9000); }
+    if (!prompted && !modal && space === 'void' && !busy && (seenW.size >= 3 || seenR.size >= 2 || since > 180)) { prompted = true; hud.querySelector('#exBr').classList.add('pulse'); say('지금 느껴지는 감각이 있다면 &nbsp;·&nbsp; R 을 눌러 기록해 보세요', 16000); }
+    if (!doneNote && seenW.size === N && N > 0 && !modal && space === 'void' && !busy) { doneNote = true; say(`${N}점을 모두 둘러보셨습니다 &nbsp;·&nbsp; R 을 눌러 지금의 감각을 기록해 보세요`, 9000); }
   }
 
   return {
