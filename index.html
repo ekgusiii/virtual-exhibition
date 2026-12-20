@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>THE OTHER ME</title>
+<title>남은 감각 — WHAT REMAINS</title>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
 </script>
@@ -11,6 +11,7 @@
 <script>addEventListener('error',e=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:8px;top:8px;color:#888;font:11px monospace;z-index:99;max-width:90vw';d.textContent='error: '+(e.message||'module')+' '+(e.filename||'').split('/').pop()+':'+(e.lineno||'');document.body.appendChild(d)});</script>
 <script type="module">
 import { createSpaces } from './spaces.js?v=1216aa';
+import { createExhibit } from './exhibit.js?v=1220a';
 import { THREE, mountUI, createWorld, lightOn, Figure, darkMat, ghostMat, createAudio, PoseHistory, Jumper, wrapAngle } from './engine.js?v=1203b';
 
 /* =========================================================
@@ -743,6 +744,7 @@ function update(dt, now) {
 
 /* ---------- 공간과 공간 전환 ---------- */
 const spaces = createSpaces(THREE, scene, world, Figure, audio);
+const exhibit = createExhibit({ THREE, camera: world.camera, giants: spaces.giants, ui, getState: () => ({ space, H, busy: !!trans }) });   // 전시 장치: 입장 화면 · 작품 설명 · 관람 안내 · 감각 기록
 const fadeEl = document.createElement('div');
 fadeEl.style.cssText = 'position:fixed;inset:0;z-index:4;pointer-events:none;opacity:0;background:#000';
 document.body.appendChild(fadeEl);
@@ -802,7 +804,7 @@ function updateSpace(dt) {
 let entered = false, enterTime = 0, last = performance.now() / 1000, headYaw = 0;
 const fwd = new THREE.Vector3(), cold = new THREE.Color(1, 1, 1), hot = new THREE.Color(1, 0.93, 0.82);
 ui.onEnter(() => {
-  entered = true; audio.start(); enterTime = performance.now() / 1000;
+  entered = true; audio.start(); enterTime = performance.now() / 1000; exhibit.start();
   setTimeout(() => ui.hint((ui.isTouch ? '왼쪽 스틱 · JUMP · RUN' : 'W A S D &nbsp;·&nbsp; SPACE 점프 &nbsp;·&nbsp; X 달리기') + ' &nbsp;·&nbsp; 드래그로 시점', 6500), 4500);
 });
 
@@ -832,6 +834,8 @@ function frame() {
   world.spot.color.copy(cold).lerp(hot, warm);
   world.spot.intensity = world.cfg.intensity * glow * (1 - 0.45 * Math.sin(clamp(flickT / 0.5, 0, 1) * Math.PI)) * (entered ? lightOn(el) : 0);
   world.camera.getWorldDirection(fwd); audio.listener(world.camera.position, fwd);
+  if (exhibit.modal) { keys.clear(); ui.stick.x = ui.stick.y = 0; }                                              // 기록을 쓰는 동안 몸은 멈춘다
+  exhibit.update(dt);
   world.render();
   requestAnimationFrame(frame);
 }
@@ -839,7 +843,7 @@ frame();
 window.__ome = {
   go, H, P, X, J, world, zones, orbs, get slipK() { return slipK; }, get vk() { return lastVk; }, get merged() { return merged; }, get mergeT() { return mergeT; }, set mergeT(v) { mergeT = v; }, get bendKick() { return bendKick; }, get mode() { return mode; }, get grip() { return grip; }, set grip(v) { grip = v; }, get accept() { return accept; }, get hStyle() { return hStyle; }, get endType() { return endType; }, setStats(o) { if ('settled' in o) settled = o.settled; if ('run' in o) runTotal = o.run; if ('still' in o) stillTotal = o.still; if ('gone' in o) goneCount = o.gone; }, get sinceContact() { return sinceContact; }, get strange() { return strange; }, get time() { return time; }, get extras() { return extrasOn; },
   get space() { return space; }, goto(id) { startTrans(id); }, spaces, skip(sec) { time += sec; strange = Math.min(1, strange + sec / 200); }, set strange(v) { strange = v; }, set nextAt(v) { nextAt = v; }, set nextApproachAt(v) { nextApproachAt = v; },
-  force(m) { go(m); }, startExtras, setHero(x, z) { H.x = x; H.z = z; }, say: m => ui.say(m, 4000),
+  exhibit, force(m) { go(m); }, startExtras, setHero(x, z) { H.x = x; H.z = z; }, say: m => ui.say(m, 4000),
 };
 </script>
 </body>
