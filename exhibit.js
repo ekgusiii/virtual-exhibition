@@ -65,8 +65,10 @@ const CSS = `
   #exArrow.on { opacity: .75; }
   #exArrow { text-align: center; } #exArrow i { display: block; width: 18px; height: 18px; margin: 0 auto; font-style: normal; font-size: 18px; line-height: 18px; text-align: center; transform-origin: 50% 50%; }
   #exArrow span { display: block; margin-top: 6px; text-align: center; font-size: 8.5px; letter-spacing: .35em; color: #8e8e8e; }
-  #exToast { text-shadow: 0 0 8px #000, 0 0 16px #000; position: fixed; left: 0; right: 0; bottom: 14vh; text-align: center; z-index: 6; font-size: 11.5px; letter-spacing: .3em; color: #c8c8c8; opacity: 0; transition: opacity 2s ease; pointer-events: none; padding: 0 24px; line-height: 2; }
-  #exToast.on { opacity: .85; }
+  #exToast { position: fixed; left: 50%; bottom: 24vh; transform: translateX(-50%); z-index: 8; width: max-content; max-width: calc(100vw - 40px); box-sizing: border-box; text-align: center; font-size: 14px; letter-spacing: .22em; line-height: 1.9; color: #f0f0f0; background: rgba(0,0,0,.72); border: 1px solid rgba(255,255,255,.3); padding: 16px 28px; opacity: 0; transition: opacity 1.6s ease; pointer-events: none; word-break: keep-all; }
+  @keyframes exPulse { 0%,100% { color: #bdbdbd; text-shadow: none; } 50% { color: #fff; text-shadow: 0 0 10px #fff; } }
+  #exHud .pulse { animation: exPulse 1.4s ease-in-out infinite; opacity: 1; }
+  #exToast.on { opacity: 1; }
   .exPanel { position: fixed; z-index: 9; background: rgba(0,0,0,.88); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); color: #c4c4c4; opacity: 0; pointer-events: none; transition: opacity .6s ease; -webkit-user-select: text; user-select: text; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .exPanel.on { opacity: 1; pointer-events: auto; }
   .exPanel h2 { margin: 0; font-weight: 300; font-size: 13px; letter-spacing: .5em; color: #eee; }
@@ -172,7 +174,7 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
   const markers = info.map(w => { const el = document.createElement('div'); el.className = 'exMk'; el.innerHTML = `<i>${pad(w.no)}</i>`; document.body.appendChild(el); w.el = el; return el; });
   const arrow = document.createElement('div'); arrow.id = 'exArrow'; arrow.innerHTML = '<i>›</i><span></span>'; document.body.appendChild(arrow);
   const toast = document.createElement('div'); toast.id = 'exToast'; document.body.appendChild(toast);
-  let toastT = 0; const say = (t, ms = 7000) => { toast.innerHTML = t; toast.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toast.classList.remove('on'), ms); };
+  let toastT = 0; const say = (t, ms = 14000) => { toast.innerHTML = t; toast.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toast.classList.remove('on'), ms); };
 
   const guide = document.createElement('div'); guide.id = 'exGuide'; guide.className = 'exPanel';
   guide.innerHTML = `<button class="ex-btn x" aria-label="닫기">×</button><h2>관람 안내</h2>
@@ -221,7 +223,7 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
     rec.querySelector('#exMine').innerHTML = a.map(r => `<div>${FIELDS.filter(([k]) => r[k]).map(([k, n]) => `<b>${n}</b>${esc(r[k])}`).join('<br>')}</div>`).join('');
   };
   let modal = false;
-  const openRec = () => { if (modal) return; modal = true; guide.classList.remove('on'); rec.classList.remove('sent'); rec.classList.add('on'); setTimeout(() => { const f = rec.querySelector('[data-k=color]'); if (f) f.focus(); }, 300); };
+  const openRec = () => { if (modal) return; modal = true; hud.querySelector('#exBr').classList.remove('pulse'); guide.classList.remove('on'); rec.classList.remove('sent'); rec.classList.add('on'); setTimeout(() => { const f = rec.querySelector('[data-k=color]'); if (f) f.focus(); }, 300); };
   const closeRec = () => { modal = false; rec.classList.remove('on'); document.activeElement && document.activeElement.blur && document.activeElement.blur(); };
   rec.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') closeRec(); });          // 글을 쓰는 동안 몸이 움직이지 않도록
   rec.addEventListener('keyup', e => e.stopPropagation());
@@ -312,7 +314,7 @@ export function createExhibit({ THREE, camera, giants, getState, ui }) {
     }
     arrow.classList.toggle('on', arrowOn);
     // 기록을 권하는 순간 — 한 번만, 조용히
-    if (!prompted && !modal && space === 'void' && !busy && (seenW.size >= 3 || seenR.size >= 2 || since > 180)) { prompted = true; say('남아 있는 감각이 있다면 &nbsp;·&nbsp; R 을 눌러 기록해 보세요'); }
+    if (!prompted && !modal && space === 'void' && !busy && (seenW.size >= 3 || seenR.size >= 2 || since > 180)) { prompted = true; hud.querySelector('#exBr').classList.add('pulse'); say('남아 있는 감각이 있다면 &nbsp;·&nbsp; R 을 눌러 기록해 보세요', 16000); }
     if (!doneNote && seenW.size === N && N > 0 && !modal && space === 'void' && !busy) { doneNote = true; say(`${N}점을 모두 둘러보셨습니다 &nbsp;·&nbsp; R 을 눌러 남은 감각을 기록해 보세요`, 9000); }
   }
 
